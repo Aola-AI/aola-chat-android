@@ -20,6 +20,9 @@ android {
         abortOnError = true
         warningsAsErrors = true
         checkDependencies = true
+        // compileSdk is pinned to 35 on purpose; this check only nags about newer releases
+        // and depends on what the network says today, so it would make the build flaky.
+        disable += "GradleDependency"
     }
 }
 

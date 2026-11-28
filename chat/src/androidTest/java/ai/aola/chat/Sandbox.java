@@ -26,6 +26,7 @@ import java.util.Set;
 final class Sandbox extends ForwardingClient {
     private final Map<String, String> pages = new HashMap<>();
     private final Set<String> failing = new HashSet<>();
+    private final Set<String> empty = new HashSet<>();
     private final Map<String, Integer> served = new HashMap<>();
     private final Map<String, Long> held = new HashMap<>();
     private final List<String> finished = new ArrayList<>();
@@ -45,6 +46,16 @@ final class Sandbox extends ForwardingClient {
     synchronized Sandbox serve(String address, String html) {
         pages.put(key(address), html);
         failing.remove(key(address));
+        empty.remove(key(address));
+        return this;
+    }
+
+    /**
+     * Requests for {@code address} get "204 No Content": WebView drops that navigation without an
+     * error and stays where it was, as when a redirect is refused or the guard answers.
+     */
+    synchronized Sandbox noContent(String address) {
+        empty.add(key(address));
         return this;
     }
 
@@ -114,6 +125,10 @@ final class Sandbox extends ForwardingClient {
                         throw new IOException("sandbox: connection dropped");
                     }
                 });
+            }
+            if (empty.contains(k)) {
+                return new WebResourceResponse("text/plain", "utf-8", 204, "No Content",
+                        new HashMap<String, String>(), new ByteArrayInputStream(new byte[0]));
             }
             html = pages.get(k);
         }

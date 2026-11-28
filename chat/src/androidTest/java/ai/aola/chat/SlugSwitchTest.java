@@ -234,6 +234,41 @@ public class SlugSwitchTest {
     }
 
     @Test
+    public void aChatLoadDroppedWithoutAnErrorOffersARetry() {
+        // A server redirect the library refuses, or a "204 No Content", drops the chat's load
+        // without an error: nothing commits, and WebView reports no failure.
+        sandbox.serve(SHOP_A, "<title>A</title>" + cardsEvery(200, "from-a"));
+        sandbox.noContent(SHOP_B);
+        onMain(() -> view.load("shop-a"));
+        waitUntil("A shown", 10_000, () -> shows(SHOP_A, "A"));
+        onMain(() -> view.load("shop-b"));
+        waitUntil("B asked for", 10_000, () -> sandbox.served(SHOP_B) == 1);
+        final int fromA = cardsFrom("from-a");
+        waitUntil("retry offered", AolaChatView.STALE_SWITCH_MS + 5_000, () -> view.isShowingRetry());
+        onMain(() -> {
+            assertTrue("nothing shows behind the retry", view.webView().getVisibility() != View.VISIBLE);
+            assertTrue(view.isSwitching());
+        });
+        assertEquals("A came back and acted", fromA, cardsFrom("from-a"));
+
+        sandbox.serve(SHOP_B, "<title>B</title>");
+        onMain(() -> assertTrue(view.retryView().performClick()));
+        waitUntil("B shown", 10_000, () -> shows(SHOP_B, "B") && !view.isShowingRetry());
+        assertEquals(2, sandbox.served(SHOP_B));
+    }
+
+    @Test
+    public void aSlowChatStillShowsAfterTheRetryIsOffered() {
+        // After 10 seconds the retry is offered, but the load goes on: a slow network still wins.
+        sandbox.serve(SHOP_A, "<title>A</title>").hold(SHOP_A, AolaChatView.STALE_SWITCH_MS + 3_000);
+        onMain(() -> view.load("shop-a"));
+        waitUntil("retry offered", AolaChatView.STALE_SWITCH_MS + 2_500, () -> view.isShowingRetry());
+        onMain(() -> assertTrue(view.webView().getVisibility() != View.VISIBLE));
+        waitUntil("A shown", 10_000, () -> shows(SHOP_A, "A") && !view.isShowingRetry());
+        assertEquals("the load was started again", 1, sandbox.served(SHOP_A));
+    }
+
+    @Test
     public void twoSwitchesInOneTaskStillClearTheOldPageFirst() {
         // While A's document is alive, its script changes the fragment every 50 ms, and WebView
         // reports each change in onPageFinished with A's address.

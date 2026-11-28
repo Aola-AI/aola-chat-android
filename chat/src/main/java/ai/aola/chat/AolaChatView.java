@@ -64,7 +64,11 @@ public class AolaChatView extends FrameLayout {
     private static final int MIN_ACTIVE_HEIGHT_DP = 48;
     /** Below this alpha (of the view and its parents together) the chat counts as faded out. */
     private static final float MIN_ACTIVE_ALPHA = 0.5f;
-    /** A switch still on its way after this long may be started again by a repeat load(). */
+    /**
+     * A switch still on its way after this long may have been dropped without an error (a refused
+     * redirect, say): the retry button shows, while the load goes on, and a repeat load() starts
+     * it again.
+     */
     static final long STALE_SWITCH_MS = 10_000;
     private static final String BLANK = "about:blank";
     private static final ActionGate.Clock SYSTEM_CLOCK = new ActionGate.Clock() {
@@ -77,6 +81,22 @@ public class AolaChatView extends FrameLayout {
     private final ActionGate gate = new ActionGate(SYSTEM_CLOCK);
     /** Times how long a switch has been on its way. Tests replace it. */
     ActionGate.Clock clock = SYSTEM_CLOCK;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    /** Offers the retry once the switch on its way is {@link #STALE_SWITCH_MS} old, by {@link #clock}. */
+    private final Runnable staleCheck = new Runnable() {
+        @Override
+        public void run() {
+            if (!switching || destroyed) {
+                return;
+            }
+            long left = STALE_SWITCH_MS - (clock.now() - switchStarted);
+            if (left > 0) {
+                main.postDelayed(this, left);
+            } else {
+                offerRetry(); // the load goes on: if the chat still arrives, it shows
+            }
+        }
+    };
     private final AtomicInteger waitingMessages = new AtomicInteger();
     /**
      * Changes whenever a chat is asked for, a new chat page has drawn, or a new WebView is shown.
@@ -94,6 +114,11 @@ public class AolaChatView extends FrameLayout {
     private boolean switching;
     /** When the switch on its way started, by {@link #clock}. */
     private long switchStarted;
+    /**
+     * The chat's load failed (a network or certificate error): nothing it commits now, such as
+     * WebView's error page, may show. Only a retry or another load starts again.
+     */
+    private boolean failed;
     /**
      * The WebView holds no page of a chat: it is new, or the empty page the library loaded over the
      * last one has committed. Set from the library's own steps only, never from what the WebView
@@ -142,7 +167,8 @@ public class AolaChatView extends FrameLayout {
     /**
      * Shows the chat with this slug. Calling it again with another slug switches to that chat;
      * calling it with the same slug keeps the conversation as it is, and lets a chat still on its
-     * way keep loading (it starts it again only after a failed load, or after 10 seconds).
+     * way keep loading (it starts it again only after a failed load, or after 10 seconds). A chat
+     * that has not shown after 10 seconds gets a retry button, while it goes on loading.
      *
      * @param slug the chat's address name, as in {@code https://chat.aola.ai/c/<slug>}. An
      *     invalid slug stops the chat and shows nothing.
@@ -215,7 +241,9 @@ public class AolaChatView extends FrameLayout {
         retry.setVisibility(GONE);
         forgetSwitch();
         switching = true;
+        failed = false;
         switchStarted = clock.now();
+        main.postDelayed(staleCheck, STALE_SWITCH_MS);
         accepted.add(LinkPolicy.chatSlug(address));
         webView.setVisibility(INVISIBLE);
         webView.clearHistory();
@@ -244,6 +272,7 @@ public class AolaChatView extends FrameLayout {
         switching = false;
         newPageStarted = false;
         accepted.clear();
+        main.removeCallbacks(staleCheck);
     }
 
     /** A new document started in the main frame. WebView never says this for a same-page change. */
@@ -271,11 +300,12 @@ public class AolaChatView extends FrameLayout {
     /**
      * A new document of the main frame has drawn, and nothing of the page before is shown any
      * more. Only this ends a switch, and only for a new page of the requested chat (or of the chat
-     * its server redirected to): then the WebView shows, messages sent before are dropped, and
-     * the back list is emptied.
+     * its server redirected to), and not after the load failed: then the WebView shows (and a
+     * retry offered meanwhile goes away), messages sent before are dropped, and the back list is
+     * emptied.
      */
     void onPageCommitVisible(WebView view, String url) {
-        if (!switching || clearing || !newPageStarted || view != webView || destroyed || isShowingRetry()) {
+        if (!switching || clearing || !newPageStarted || view != webView || destroyed || failed) {
             return;
         }
         if (!isAccepted(url)) {
@@ -284,6 +314,7 @@ public class AolaChatView extends FrameLayout {
         forgetSwitch();
         page++;
         view.clearHistory();
+        retry.setVisibility(GONE);
         view.setVisibility(VISIBLE);
     }
 
@@ -329,6 +360,7 @@ public class AolaChatView extends FrameLayout {
         if (destroyed) {
             return;
         }
+        failed = true;
         if (webView != null) {
             webView.stopLoading();
             webView.setVisibility(INVISIBLE);

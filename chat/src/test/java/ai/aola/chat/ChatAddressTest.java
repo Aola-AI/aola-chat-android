@@ -32,6 +32,15 @@ public class ChatAddressTest {
     }
 
     @Test
+    public void legacyLanguageCodesAreSentInTheirCurrentForm() {
+        // Android's Locale.getLanguage() still returns the old ISO 639 codes of these three.
+        assertEquals("https://chat.aola.ai/c/my-shop?app=1&ref=android&lang=he", ChatAddress.build("my-shop", null, "iw"));
+        assertEquals("https://chat.aola.ai/c/my-shop?app=1&ref=android&lang=id", ChatAddress.build("my-shop", null, "in"));
+        assertEquals("https://chat.aola.ai/c/my-shop?app=1&ref=android&lang=yi", ChatAddress.build("my-shop", null, "JI"));
+        assertEquals("https://chat.aola.ai/c/my-shop?app=1&ref=android&lang=he", ChatAddress.build("my-shop", null, "he"));
+    }
+
+    @Test
     public void invalidSlugGivesNull() {
         for (String s : new String[] {
             "", "a", "-shop", "shop-", "Shop", "my_shop", "my/shop", "../x", "shop?x=1", "shop#x", null

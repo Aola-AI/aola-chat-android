@@ -17,7 +17,9 @@ final class ChatAddress {
     /**
      * Returns {@code https://chat.aola.ai/c/<slug>?app=1&ref=<ref>[&lang=<xx>]}, or null when the
      * slug is not valid. An invalid ref falls back to {@link #DEFAULT_REF}; an invalid language is
-     * left out.
+     * left out. The old codes that {@code Locale.getLanguage()} still returns for Hebrew,
+     * Indonesian and Yiddish ({@code iw}, {@code in}, {@code ji}) are sent as {@code he}, {@code id}
+     * and {@code yi}, as the iOS library sends them.
      */
     static String build(String slug, String ref, String language) {
         if (slug == null || !SLUG.matcher(slug).matches()) {
@@ -31,11 +33,24 @@ final class ChatAddress {
                 .append("?app=1&ref=")
                 .append(safeRef);
         if (language != null) {
-            String lang = language.toLowerCase(Locale.ROOT);
+            String lang = currentCode(language.toLowerCase(Locale.ROOT));
             if (LANGUAGE.matcher(lang).matches()) {
                 address.append("&lang=").append(lang);
             }
         }
         return address.toString();
+    }
+
+    private static String currentCode(String language) {
+        switch (language) {
+            case "iw":
+                return "he";
+            case "in":
+                return "id";
+            case "ji":
+                return "yi";
+            default:
+                return language;
+        }
     }
 }

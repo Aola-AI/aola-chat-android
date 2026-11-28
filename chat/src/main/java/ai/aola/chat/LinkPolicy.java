@@ -52,7 +52,10 @@ final class LinkPolicy {
         }
         switch (scheme.toLowerCase(Locale.ROOT)) {
             case "https":
-                return !uri.isOpaque() && uri.getHost() != null && uri.getRawUserInfo() == null;
+                return !uri.isOpaque()
+                        && uri.getHost() != null
+                        && uri.getRawUserInfo() == null
+                        && isValidPort(uri.getPort());
             case "mailto":
             case "tel":
                 return true;
@@ -61,7 +64,12 @@ final class LinkPolicy {
         }
     }
 
-    private static URI parse(String url) {
+    /** True for "no port" (-1) or a real TCP port; refuses things like {@code :99999}. */
+    static boolean isValidPort(int port) {
+        return port == -1 || (port >= 1 && port <= 65535);
+    }
+
+    static URI parse(String url) {
         if (url == null) {
             return null;
         }

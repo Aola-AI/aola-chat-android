@@ -13,7 +13,10 @@ public class LinkPolicyTest {
             "HTTPS://Chat.Aola.AI/c/test-shop",
             "https://chat.aola.ai:443/c/test-shop",
             "https://chat.aola.ai/c/test-shop?app=1&ref=android&lang=ka",
-            "https://chat.aola.ai/c/ab1"
+            "https://chat.aola.ai/c/ab1",
+            "https://chat.aola.ai:0443/c/test-shop",
+            "https://chat.aola.ai:/c/test-shop",
+            "https://chat.aola.ai/c/test-shop#x"
         }) {
             assertTrue(u, LinkPolicy.isChatPage(u));
         }
@@ -76,6 +79,8 @@ public class LinkPolicyTest {
         for (String u : new String[] {
             "https://chat.aola.ai\\@evil.com/c/test-shop",
             "https://evil.com\\@chat.aola.ai/c/test-shop",
+            "https://chat.aola.ai/c/test%2dshop",
+            "https://chat.%61ola.ai/c/test-shop",
             "https:chat.aola.ai/c/test-shop",
             "https:/chat.aola.ai/c/test-shop",
             "https://chat.aola.ai/c/test-shop\n",
@@ -98,6 +103,7 @@ public class LinkPolicyTest {
             "content://x",
             "data:text/html,x",
             "myapp://open",
+            "https://x.ge:99999/",
             "sms:1",
             "market://details?id=x",
             null

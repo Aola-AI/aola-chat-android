@@ -22,7 +22,10 @@ android {
     lint {
         abortOnError = true
         warningsAsErrors = true
-        informational += setOf("GradleDependency", "AndroidGradlePluginVersion")
+        // compileSdk and targetSdk are pinned to 35 on purpose, like the library's, and Gradle and
+        // AGP to releases at least 14 days old. These checks only nag about newer releases, so
+        // they are shown but never fail the build. Every other warning still fails it.
+        informational += setOf("GradleDependency", "AndroidGradlePluginVersion", "OldTargetApi")
     }
 }
 

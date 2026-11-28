@@ -36,6 +36,15 @@ final class CardMessage {
         if (json == null || json.length() > MAX_RAW) {
             return null;
         }
+        // A card is one flat object. Refuse arrays and nested objects before parsing: Android's
+        // parser has no nesting limit and deep nesting could overflow the bridge thread's stack.
+        if (json.indexOf('[') >= 0) {
+            return null;
+        }
+        int open = json.indexOf('{');
+        if (open < 0 || json.indexOf('{', open + 1) >= 0) {
+            return null;
+        }
         JSONObject obj;
         try {
             JSONTokener tokener = new JSONTokener(json);
@@ -43,7 +52,7 @@ final class CardMessage {
             if (tokener.nextClean() != 0) { // text after the object
                 return null;
             }
-        } catch (JSONException | RuntimeException e) {
+        } catch (JSONException | RuntimeException | StackOverflowError e) {
             return null;
         }
         if (obj.length() != 4) {

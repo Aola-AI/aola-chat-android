@@ -174,4 +174,16 @@ public class CardMessageTest {
     public void uppercaseSchemeAllowed() {
         assertNotNull(CardMessage.parse(ok("HTTPS://x.ge/")));
     }
+
+    @Test
+    public void nestedMessagesRefusedBeforeParsing() {
+        assertNull(CardMessage.parse("{\"a\":" + rep('[', 4000)));
+        assertNull(CardMessage.parse(rep('[', 4000)));
+        assertNull(CardMessage.parse("{\"type\":\"aola:open\",\"url\":\"https://x.ge/\",\"item_id\":\"a\",\"kind\":\"event\",\"z\":[]}"));
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < 500; i++) sb.append("{\"a\":");
+        assertNull(CardMessage.parse(sb.toString()));
+        assertNull(CardMessage.parse("{\"type\":{\"b\":1},\"url\":\"https://x.ge/\",\"item_id\":\"a\",\"kind\":\"event\"}"));
+        assertNotNull(CardMessage.parse(ok("https://x.ge/")));
+    }
 }

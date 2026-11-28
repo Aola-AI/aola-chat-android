@@ -112,7 +112,7 @@ fun SupportChat(modifier: Modifier = Modifier) {
 
 Call `destroy()` when you embed the view yourself: from your screen's `onDestroy` (or from `onDestroyView` in a fragment, or `DisposableEffect` in Compose). It releases the WebView, is safe to call twice, and after it the view shows nothing and never calls your card listener. `AolaChatActivity` does this for you.
 
-Call the view's methods from the main thread. If you call `load` again with another slug, the chat reloads for it. Until the new chat has drawn, the previous one stays hidden and can't act, and afterwards there is no going back to it.
+Call the view's methods from the main thread. If you call `load` again with another slug, the chat reloads for it: the previous chat's page is closed first, nothing shows or acts until the new chat's own page has drawn, and there is no going back to the previous one.
 
 ## Card taps
 

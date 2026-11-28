@@ -33,8 +33,11 @@ public class SlugSwitchTest {
     private static final String LANG = Locale.getDefault().getLanguage();
     private static final String SHOP_A = ChatAddress.build("shop-a", null, LANG);
     private static final String SHOP_B = ChatAddress.build("shop-b", null, LANG);
+    private static final String RENAMED = ChatAddress.build("shop-b-renamed", null, LANG);
+    private static final String SHOP_C = ChatAddress.build("shop-c", null, LANG);
 
     private ActivityScenario<TestHostActivity> scenario;
+    private TestHostActivity activity;
     private AolaChatView view;
     private StartedIntents started;
     private RecordingListener listener;
@@ -44,13 +47,16 @@ public class SlugSwitchTest {
     public void setUp() {
         scenario = ActivityScenario.launch(TestHostActivity.class);
         final AtomicReference<AolaChatView> ref = new AtomicReference<>();
+        final AtomicReference<TestHostActivity> act = new AtomicReference<>();
         scenario.onActivity(a -> {
             AolaChatView v = new AolaChatView(a);
             a.root.addView(v, new ViewGroup.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             ref.set(v);
+            act.set(a);
         });
         view = ref.get();
+        activity = act.get();
         TestSupport.lastView = view;
         waitUntil("window focus", 10_000, () -> view.hasWindowFocus());
         started = new StartedIntents();
@@ -86,8 +92,121 @@ public class SlugSwitchTest {
     }
 
     private boolean shows(String address, String title) {
-        WebView w = view.webView();
-        return address.equals(w.getUrl()) && title.equals(w.getTitle()) && w.getVisibility() == View.VISIBLE;
+        return shows(view, address, title);
+    }
+
+    private static boolean shows(AolaChatView v, String address, String title) {
+        WebView w = v.webView();
+        return address.equals(w.getUrl()) && title.equals(w.getTitle()) && w.getVisibility() == View.VISIBLE
+                && !v.isSwitching();
+    }
+
+    /** Fails if the old chat (title starting with "A") is ever visible during {@code ms}. */
+    private void assertOldChatNeverShownFor(long ms) {
+        long end = android.os.SystemClock.elapsedRealtime() + ms;
+        while (android.os.SystemClock.elapsedRealtime() < end) {
+            onMain(() -> {
+                WebView w = view.webView();
+                assertFalse("A is shown: " + w.getUrl() + " title=" + w.getTitle(), w.getVisibility() == View.VISIBLE
+                        && w.getTitle() != null && w.getTitle().startsWith("A"));
+            });
+            sleep(100);
+        }
+    }
+
+    @Test
+    public void oldPageFakingANavigationCannotEndTheSwitch() {
+        // Same-document navigations fire onPageFinished without a new page, and replaceState gives
+        // the old page any chat address (a made-up one, or the new chat's own) without loading it.
+        // The loop runs all the time; it changes nothing while no switch is on its way.
+        sandbox.serve(SHOP_A, "<title>A</title>" + cardsEvery(100, "from-a") + "<script>var n=0;"
+                + "setInterval(function(){history.replaceState(null,'',(n++%2)?'/c/zzz-made-up':'/c/shop-b');"
+                + "location.hash='x'+Date.now();},200);</script>");
+        sandbox.serve(SHOP_B, "<title>B</title>" + cardsEvery(300, "from-b")).hold(SHOP_B, 6_000);
+
+        onMain(() -> view.load("shop-a"));
+        waitUntil("A acts", 10_000, () -> cardsFrom("from-a") >= 1);
+        sleepPastThrottle();
+        final int fromA = cardsFrom("from-a");
+        onMain(() -> view.load("shop-b"));
+        assertOldChatNeverShownFor(1_000);
+        // What a fragment change of the old page reports, even with the new chat's address.
+        onMain(() -> {
+            WebViewClient c = view.webView().getWebViewClient();
+            c.onPageFinished(view.webView(), SHOP_B + "#x");
+            c.onPageFinished(view.webView(), SHOP_B);
+            assertTrue("a finished load that started no new page ended the switch", view.isSwitching());
+        });
+        assertOldChatNeverShownFor(4_000);
+        assertEquals("A's cards reached the app after the switch", fromA, cardsFrom("from-a"));
+
+        waitUntil("B shown", 15_000, () -> shows(SHOP_B, "B"));
+        waitUntil("B acts", 5_000, () -> cardsFrom("from-b") >= 1);
+        assertEquals("A's cards reached the app after the switch", fromA, cardsFrom("from-a"));
+        assertTrue(started.all().isEmpty());
+    }
+
+    @Test
+    public void serverRedirectToARenamedChatStillEndsTheSwitch() {
+        sandbox.serve(SHOP_A, "<title>A</title>");
+        sandbox.serve(SHOP_B, "<title>B</title>").hold(SHOP_B, 4_000);
+        sandbox.serve(RENAMED, "<title>R</title>");
+        onMain(() -> view.load("shop-a"));
+        waitUntil("A shown", 10_000, () -> shows(SHOP_A, "A"));
+        onMain(() -> view.load("shop-b"));
+        waitUntil("B asked for", 10_000, () -> sandbox.served(SHOP_B) == 1);
+        onMain(() -> {
+            WebView w = view.webView();
+            // The server answers B with a redirect to the chat's new slug: the WebView reports it...
+            assertFalse(w.getWebViewClient().shouldOverrideUrlLoading(w, Fakes.request(RENAMED, true, false, true)));
+            // ... and follows it. (Test-only stand-in: an intercepted answer can't redirect.)
+            w.loadUrl(RENAMED);
+        });
+        waitUntil("renamed chat shown", 10_000, () -> shows(RENAMED, "R"));
+        onMain(() -> assertFalse(view.webView().canGoBack()));
+    }
+
+    @Test
+    public void anotherChatWithoutARedirectDoesNotEndTheSwitchAndARepeatLoadRetries() {
+        sandbox.serve(SHOP_A, "<title>A</title>");
+        sandbox.serve(SHOP_B, "<title>B</title>").hold(SHOP_B, 3_000);
+        sandbox.serve(SHOP_C, "<title>C</title>");
+        onMain(() -> view.load("shop-a"));
+        waitUntil("A shown", 10_000, () -> shows(SHOP_A, "A"));
+        onMain(() -> view.load("shop-b"));
+        waitUntil("B asked for", 10_000, () -> sandbox.served(SHOP_B) == 1);
+        // Another chat's page commits in its place (test-only: as if the old page had got a
+        // navigation through on an old WebView). It cancels B's load and must not be shown.
+        onMain(() -> view.webView().loadUrl(SHOP_C));
+        waitUntil("C loaded", 10_000, () -> "C".equals(view.webView().getTitle()));
+        sleep(1_500);
+        onMain(() -> {
+            assertTrue(view.webView().getVisibility() != View.VISIBLE);
+            assertTrue(view.isSwitching());
+        });
+        // The app asks for B again: the load is retried, and B arrives.
+        sandbox.hold(SHOP_B, 0);
+        onMain(() -> view.load("shop-b"));
+        waitUntil("B shown", 10_000, () -> shows(SHOP_B, "B"));
+    }
+
+    @Test
+    public void chatLoadedBeforeItIsAttachedShowsOnceAttached() {
+        // AolaChatActivity calls load() in onCreate, before its view is in the window.
+        final AolaChatView detached = onMain(() -> new AolaChatView(activity));
+        TestSupport.lastView = detached;
+        final Sandbox s = onMain(() -> Sandbox.install(detached));
+        s.serve(SHOP_A, "<title>A</title>");
+        onMain(() -> detached.load("shop-a"));
+        sleep(1_500);
+        onMain(() -> {
+            activity.root.removeView(view);
+            activity.root.addView(detached, new ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        });
+        waitUntil("shown once attached", 10_000, () -> shows(detached, SHOP_A, "A") && detached.hasWindowFocus());
+        onMain(() -> detached.deliver(TestSupport.VALID_CARD));
+        assertEquals(1, listener.count());
     }
 
     @Test
@@ -125,7 +244,7 @@ public class SlugSwitchTest {
     @Test
     public void oldPageThatFightsTheSwitchStaysHiddenAndSilent() {
         // On an old WebView, A could cancel the switch (window.stop()) or put itself back by
-        // navigating to its own chat. Whether or not B then arrives, A must never be shown or act.
+        // navigating to its own chat. A must never be shown or act, and B must still arrive.
         sandbox.serve(SHOP_A, "<title>A</title>" + cardsEvery(100, "from-a") + "<script>"
                 + "setInterval(function(){try{window.stop();}catch(e){}},20);"
                 + "var n=0;document.addEventListener('visibilitychange',function(){"
@@ -145,6 +264,9 @@ public class SlugSwitchTest {
                 assertFalse("A is shown again: " + w.getUrl(), w.getVisibility() == View.VISIBLE && "A".equals(w.getTitle()));
             });
         }
+        assertEquals("A's cards reached the app after the switch", fromA, cardsFrom("from-a"));
+        // A is replaced by an empty page before B is asked for, so it can't cancel B's load.
+        waitUntil("B shown", 10_000, () -> shows(SHOP_B, "B"));
         assertEquals("A's cards reached the app after the switch", fromA, cardsFrom("from-a"));
         assertTrue(started.all().isEmpty());
     }

@@ -59,6 +59,7 @@ public class AolaChatView extends FrameLayout {
     private static final int MIN_ACTIVE_DP = 100;
     /** Below this alpha (of the view and its parents together) the chat counts as faded out. */
     private static final float MIN_ACTIVE_ALPHA = 0.5f;
+    private static final String BLANK = "about:blank";
 
     private final ActionGate gate = new ActionGate(new ActionGate.Clock() {
         @Override
@@ -77,12 +78,16 @@ public class AolaChatView extends FrameLayout {
     private String address;
     private boolean destroyed;
     /**
-     * True from the moment a chat is asked for until its page has drawn. Meanwhile the page shown
-     * before keeps running: it stays hidden, it can't act and it may not navigate.
+     * True from the moment a chat is asked for until its own page has drawn. Meanwhile the WebView
+     * is hidden, nothing can act, and the main frame may only make the switch's own loads.
      */
     private boolean switching;
-    /** The slugs of the pages a switch leaves; none of them may end it. */
-    private final Set<String> leaving = new HashSet<>();
+    /** During a switch: the page shown before is being replaced by an empty one. */
+    private boolean clearing;
+    /** During a switch: a new document of an accepted chat has started in the main frame. */
+    private boolean newPageStarted;
+    /** During a switch: the slugs that may end it (the requested chat, and where its server sent it). */
+    private final Set<String> accepted = new HashSet<>();
 
     /** Creates the view. Nothing loads until {@link #load(String)} is called. */
     public AolaChatView(Context context) {
@@ -141,19 +146,18 @@ public class AolaChatView extends FrameLayout {
             stopAndHide();
             return;
         }
-        if (next.equals(address) && !isShowingRetry()) {
-            return; // already showing (or loading) this chat
+        if (next.equals(address) && !switching && !isShowingRetry()) {
+            return; // already showing this chat
         }
-        String previous = address;
+        // A chat still on its way is asked for again: something may have cancelled its load.
         address = next;
-        showChat(previous);
+        showChat();
     }
 
     private void stopAndHide() {
         address = null;
         page++;
-        switching = false;
-        leaving.clear();
+        forgetSwitch();
         retry.setVisibility(GONE);
         if (webView != null) {
             webView.stopLoading();
@@ -165,71 +169,113 @@ public class AolaChatView extends FrameLayout {
     }
 
     /**
-     * Loads {@link #address}. The page shown so far (another business's chat, perhaps) runs until
-     * the new one commits, so until the new page has drawn the WebView stays hidden (no taps reach
-     * the old page, and it can't act), messages sent before are dropped, and the back list is
-     * emptied before and after, so no page can go back to the old one.
+     * Starts a switch to {@link #address}. The WebView stays hidden until the chat's own page has
+     * drawn, so no taps reach the page shown before and nothing can act. If a page is showing (the
+     * previous business's chat, perhaps), it is first replaced by an empty page, so none of its
+     * script is left to cancel the chat's load or to pass for the chat. The back list is emptied
+     * before and after, so no page can go back to the old one, and messages sent before the chat
+     * has drawn are dropped.
      */
-    private void showChat(String previous) {
+    private void showChat() {
         page++;
         if (webView == null && !attachNewWebView()) {
             offerRetry();
             return;
         }
         retry.setVisibility(GONE);
-        if (!switching) {
-            leaving.clear();
-        }
-        addSlug(leaving, previous);
-        addSlug(leaving, webView.getUrl());
-        leaving.remove(LinkPolicy.chatSlug(address));
+        forgetSwitch();
         switching = true;
+        accepted.add(LinkPolicy.chatSlug(address));
         webView.setVisibility(INVISIBLE);
+        webView.clearHistory();
+        String current = webView.getUrl();
+        if (current == null || BLANK.equals(current)) {
+            requestChat(); // nothing is showing
+        } else {
+            clearing = true;
+            webView.loadUrl(BLANK);
+        }
+    }
+
+    /** The page shown before is gone (or there was none): ask for the chat. */
+    private void requestChat() {
+        clearing = false;
         webView.clearHistory();
         webView.loadUrl(address);
     }
 
-    private static void addSlug(Set<String> slugs, String url) {
-        String slug = LinkPolicy.chatSlug(url);
-        if (slug != null) {
-            slugs.add(slug);
+    private void forgetSwitch() {
+        switching = false;
+        clearing = false;
+        newPageStarted = false;
+        accepted.clear();
+    }
+
+    /** A new document started in the main frame. WebView never says this for a same-page change. */
+    void onPageStarted(WebView view, String url) {
+        if (switching && !clearing && view == webView && isAccepted(url)) {
+            newPageStarted = true;
+        }
+    }
+
+    /** The main frame finished loading {@code url}. This also comes for same-page changes. */
+    void onPageFinished(WebView view, String url) {
+        if (switching && clearing && view == webView && BLANK.equals(url)) {
+            requestChat();
         }
     }
 
     /**
-     * The main frame of {@code view} has drawn {@code url}, or finished loading it. If that is the
-     * chat a switch is waiting for (or the chat its server redirected to), the switch ends: the
-     * old page is gone for good.
+     * A new document of the main frame has drawn, and nothing of the page before is shown any
+     * more. Only this ends a switch, and only for a new page of the requested chat (or of the chat
+     * its server redirected to): then the WebView shows, messages sent before are dropped, and
+     * the back list is emptied.
      */
-    void onPageShown(WebView view, String url) {
-        if (!switching || view != webView || destroyed || isShowingRetry()) {
+    void onPageCommitVisible(WebView view, String url) {
+        if (!switching || clearing || !newPageStarted || view != webView || destroyed || isShowingRetry()) {
             return;
         }
-        String slug = LinkPolicy.chatSlug(url);
-        if (slug == null || !slug.equals(LinkPolicy.chatSlug(view.getUrl())) || leaving.contains(slug)) {
-            return; // not the new chat (an error page, or the old page itself)
+        if (!isAccepted(url)) {
+            return; // url is the new document's own address; the page may have changed getUrl() since
         }
-        switching = false;
-        leaving.clear();
-        page++; // messages sent before this point (by the old page, or too early) are dropped
-        view.clearHistory(); // nothing left to go back to
+        forgetSwitch();
+        page++;
+        view.clearHistory();
         view.setVisibility(VISIBLE);
     }
 
-    /** True from the moment a chat is asked for until its page has drawn. */
+    /**
+     * During a switch, the server answered the chat with a redirect to {@code url} (a chat whose
+     * slug changed): a page there may end the switch too. Returns false when it is not allowed,
+     * because the page shown before is still being replaced.
+     */
+    boolean onRedirect(String url) {
+        String slug = LinkPolicy.chatSlug(url);
+        if (!switching || clearing || slug == null) {
+            return false;
+        }
+        accepted.add(slug);
+        return true;
+    }
+
+    /** True from the moment a chat is asked for until its own page has drawn. */
     boolean isSwitching() {
         return switching;
     }
 
-    /** True when {@code url} is a page of the chat this view was asked to show. */
-    boolean isLoading(String url) {
+    /** True for the loads a switch makes itself: the empty page, then the requested chat. */
+    boolean isSwitchLoad(String url) {
+        return BLANK.equals(url) || (url != null && url.equals(address));
+    }
+
+    private boolean isAccepted(String url) {
         String slug = LinkPolicy.chatSlug(url);
-        return slug != null && slug.equals(LinkPolicy.chatSlug(address));
+        return slug != null && accepted.contains(slug);
     }
 
     private void retry() {
         if (!destroyed && address != null) {
-            showChat(address);
+            showChat();
         }
     }
 
@@ -259,8 +305,7 @@ public class AolaChatView extends FrameLayout {
             return; // a WebView this view already let go of
         }
         page++;
-        switching = false;
-        leaving.clear();
+        forgetSwitch();
         webView = null;
         removeView(gone);
         gone.destroy();
@@ -279,8 +324,7 @@ public class AolaChatView extends FrameLayout {
         destroyed = true;
         address = null;
         page++;
-        switching = false;
-        leaving.clear();
+        forgetSwitch();
         retry.setVisibility(GONE);
         if (webView != null) {
             WebView w = webView;

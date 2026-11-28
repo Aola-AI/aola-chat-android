@@ -57,7 +57,7 @@ final class Sandbox extends ForwardingClient {
         return this;
     }
 
-    /** How many requests for {@code address} reached the sandbox (got past the library). */
+    /** How many requests for {@code address} reached the sandbox (got past the library), held or not. */
     synchronized int served(String address) {
         Integer n = served.get(key(address));
         return n == null ? 0 : n;
@@ -82,15 +82,15 @@ final class Sandbox extends ForwardingClient {
         String k = key(request.getUrl().toString());
         Long delay;
         synchronized (this) {
+            Integer n = served.get(k);
+            served.put(k, n == null ? 1 : n + 1); // counted when it arrives, before any hold
             delay = held.get(k);
         }
-        if (delay != null) {
+        if (delay != null && delay > 0) {
             SystemClock.sleep(delay); // on a WebView network thread, like a slow answer
         }
         String html;
         synchronized (this) {
-            Integer n = served.get(k);
-            served.put(k, n == null ? 1 : n + 1);
             if (failing.contains(k)) {
                 return new WebResourceResponse("text/html", "utf-8", new InputStream() {
                     @Override

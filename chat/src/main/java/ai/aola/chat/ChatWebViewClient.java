@@ -1,5 +1,6 @@
 package ai.aola.chat;
 
+import android.graphics.Bitmap;
 import android.net.http.SslError;
 import android.view.ViewGroup;
 import android.view.ViewParent;
@@ -38,11 +39,14 @@ final class ChatWebViewClient extends WebViewClient {
             return true; // the chat page uses no frames
         }
         AolaChatView chat = owner.get();
-        if (chat != null && chat.isSwitching() && !redirect && !chat.isLoading(url)) {
-            // Another chat is on its way: the page still showing (hidden) may not navigate at all,
-            // so it cannot cancel the switch or put itself or another chat in its place. Only the
-            // load the app asked for, and its server redirects, go on.
-            return true;
+        if (chat != null && chat.isSwitching()) {
+            // A chat is on its way: the page still there (hidden) may not navigate at all, so it
+            // can't cancel the switch or put itself or another chat in its place. Only the
+            // switch's own loads go on, and a redirect of the requested chat to another chat page.
+            if (redirect && LinkPolicy.isChatPage(url) && chat.onRedirect(url)) {
+                return false;
+            }
+            return !chat.isSwitchLoad(url);
         }
         if (LinkPolicy.isChatPage(url)) {
             // Another business's chat page, reached by a tap, opens outside like any other link.
@@ -59,21 +63,27 @@ final class ChatWebViewClient extends WebViewClient {
         return true;
     }
 
-    /** The new page has drawn: nothing of the previous page is shown any more. */
     @Override
-    public void onPageCommitVisible(WebView view, String url) {
+    public void onPageStarted(WebView view, String url, Bitmap favicon) {
         AolaChatView chat = owner.get();
         if (chat != null) {
-            chat.onPageShown(view, url);
+            chat.onPageStarted(view, url);
         }
     }
 
-    /** Also ends a switch when the page finished without reporting its first frame. */
     @Override
     public void onPageFinished(WebView view, String url) {
         AolaChatView chat = owner.get();
         if (chat != null) {
-            chat.onPageShown(view, url);
+            chat.onPageFinished(view, url);
+        }
+    }
+
+    @Override
+    public void onPageCommitVisible(WebView view, String url) {
+        AolaChatView chat = owner.get();
+        if (chat != null) {
+            chat.onPageCommitVisible(view, url);
         }
     }
 

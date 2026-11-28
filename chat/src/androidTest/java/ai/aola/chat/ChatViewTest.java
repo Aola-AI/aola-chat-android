@@ -372,9 +372,10 @@ public class ChatViewTest {
 
         onMain(() -> view.load("test-shop"));
         waitUntil("first", 10_000, () -> first.equals(view.webView().getUrl())
-                && view.webView().getProgress() == 100);
+                && view.webView().getProgress() == 100
+                && view.webView().getVisibility() == View.VISIBLE && !view.isSwitching());
 
-        // The same address again does not reload (the conversation stays).
+        // The same address again, once it shows, does not reload (the conversation stays).
         onMain(() -> view.load("test-shop", null));
         sleep(300);
         assertEquals(1, sandbox.served(first));

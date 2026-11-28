@@ -1,13 +1,17 @@
 plugins {
     alias(libs.plugins.android.library)
+    alias(libs.plugins.maven.publish)
 }
+
+// The release workflow passes the tag as -PVERSION=<x.y.z>; a local build is a snapshot.
+version = providers.gradleProperty("VERSION").getOrElse("0.0.0-SNAPSHOT")
 
 android {
     namespace = "ai.aola.chat"
     compileSdk = 35
 
     defaultConfig {
-        minSdk = 21
+        minSdk = 24
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         consumerProguardFiles("consumer-rules.pro")
     }
@@ -21,10 +25,11 @@ android {
         abortOnError = true
         warningsAsErrors = true
         checkDependencies = true
-        // compileSdk is pinned to 35 on purpose; this check only nags about newer releases and
-        // depends on what the network says today, so it is shown but never fails the build.
-        // Every other warning still fails it.
-        informational += "GradleDependency"
+        // compileSdk is pinned to 35, and Gradle and AGP are pinned to releases at least 14 days
+        // old, on purpose. These two checks only nag about newer releases and depend on what the
+        // network says today, so they are shown but never fail the build. Every other warning
+        // still fails it.
+        informational += setOf("GradleDependency", "AndroidGradlePluginVersion")
     }
 }
 
@@ -65,3 +70,35 @@ tasks.register("verifyNoRuntimeDependencies") {
 }
 
 tasks.named("check") { dependsOn("verifyNoRuntimeDependencies") }
+
+mavenPublishing {
+    coordinates("ai.aola", "chat", version.toString())
+    publishToMavenCentral(automaticRelease = true)
+    signAllPublications()
+
+    pom {
+        name.set("Aola Chat")
+        description.set("Aola chat for Android apps")
+        url.set("https://github.com/Aola-AI/aola-chat-android")
+        inceptionYear.set("2026")
+        licenses {
+            license {
+                name.set("MIT License")
+                url.set("https://opensource.org/licenses/MIT")
+                distribution.set("repo")
+            }
+        }
+        developers {
+            developer {
+                id.set("aola")
+                name.set("Aola")
+                url.set("https://github.com/Aola-AI")
+            }
+        }
+        scm {
+            url.set("https://github.com/Aola-AI/aola-chat-android")
+            connection.set("scm:git:https://github.com/Aola-AI/aola-chat-android.git")
+            developerConnection.set("scm:git:ssh://git@github.com/Aola-AI/aola-chat-android.git")
+        }
+    }
+}

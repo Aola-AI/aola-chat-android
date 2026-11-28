@@ -16,3 +16,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "aola-chat-android"
 include(":chat")
+include(":sample")

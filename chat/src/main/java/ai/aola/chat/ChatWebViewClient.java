@@ -33,10 +33,16 @@ final class ChatWebViewClient extends WebViewClient {
 
     /** True when the navigation must not happen in the WebView. */
     private boolean refuse(String url, boolean mainFrame, boolean activated) {
+        AolaChatView chat = owner.get();
         if (LinkPolicy.isChatPage(url)) {
+            // Another business's chat page, reached by a tap, opens outside like any other link.
+            // Without user activation (a redirect from an old slug, a reload) it stays allowed.
+            if (chat != null && mainFrame && activated && chat.isOtherChat(url)) {
+                chat.openLinkOutside(url);
+                return true;
+            }
             return false;
         }
-        AolaChatView chat = owner.get();
         if (chat != null && mainFrame && activated) {
             chat.openLinkOutside(url);
         }

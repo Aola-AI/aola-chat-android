@@ -40,6 +40,11 @@ final class LinkPolicy {
         return path != null && CHAT_PATH.matcher(path).matches();
     }
 
+    /** The slug of a chat page address, or null when it is not a chat page. */
+    static String chatSlug(String url) {
+        return isChatPage(url) ? parse(url).getRawPath().substring("/c/".length()) : null;
+    }
+
     /** True for https links (with a host, no user info), mailto and tel; everything else is refused. */
     static boolean canOpenOutside(String url) {
         URI uri = parse(url);

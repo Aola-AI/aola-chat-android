@@ -253,6 +253,21 @@ public class AolaChatView extends FrameLayout {
                 && hasWindowFocus();
     }
 
+    /** True when {@code url} is a chat page with another slug than the chat shown here. */
+    boolean isOtherChat(String url) {
+        String slug = LinkPolicy.chatSlug(url);
+        if (slug == null) {
+            return false;
+        }
+        WebView w = webView;
+        String pageSlug = w != null ? LinkPolicy.chatSlug(w.getUrl()) : null;
+        String loadedSlug = LinkPolicy.chatSlug(address);
+        if (pageSlug == null && loadedSlug == null) {
+            return false; // no chat shown yet, so there is nothing to be "other" than
+        }
+        return !slug.equals(pageSlug) && !slug.equals(loadedSlug);
+    }
+
     /**
      * A main-frame navigation away from the chat page that follows recent user activation
      * (Android's gesture flag). The flag can stay set for a short while after a tap, so the
@@ -280,7 +295,8 @@ public class AolaChatView extends FrameLayout {
         if (listener != null) {
             try {
                 handled = listener.onCardTap(getContext(), new AolaCard(message));
-            } catch (RuntimeException e) {
+            } catch (Exception e) {
+                // Includes checked exceptions that Kotlin code can throw without declaring them.
                 handled = false; // a bug in the app's listener must not take the chat down
             }
         }

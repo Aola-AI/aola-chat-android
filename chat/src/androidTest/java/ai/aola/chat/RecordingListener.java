@@ -7,7 +7,7 @@ import java.util.List;
 
 /** A card listener that records each call and answers as told. */
 final class RecordingListener implements AolaCardTapListener {
-    enum Answer { HANDLED, NOT_HANDLED, THROW }
+    enum Answer { HANDLED, NOT_HANDLED, THROW, THROW_CHECKED }
 
     volatile Answer answer = Answer.HANDLED;
     private final List<AolaCard> cards = new ArrayList<>();
@@ -22,11 +22,20 @@ final class RecordingListener implements AolaCardTapListener {
         switch (answer) {
             case THROW:
                 throw new IllegalStateException("listener bug");
+            case THROW_CHECKED:
+                // Kotlin code can throw a checked exception the interface does not declare.
+                RecordingListener.<RuntimeException>sneaky(new java.io.IOException("listener bug"));
+                return false;
             case NOT_HANDLED:
                 return false;
             default:
                 return true;
         }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <T extends Throwable> void sneaky(Throwable t) throws T {
+        throw (T) t;
     }
 
     synchronized int count() {

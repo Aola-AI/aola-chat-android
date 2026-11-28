@@ -111,4 +111,12 @@ public class LinkPolicyTest {
             assertFalse(String.valueOf(u), LinkPolicy.canOpenOutside(u));
         }
     }
+
+    @Test
+    public void chatSlugOfChatPagesOnly() {
+        org.junit.Assert.assertEquals("test-shop", LinkPolicy.chatSlug("https://chat.aola.ai/c/test-shop?app=1"));
+        org.junit.Assert.assertNull(LinkPolicy.chatSlug("https://chat.aola.ai/"));
+        org.junit.Assert.assertNull(LinkPolicy.chatSlug("https://evil.com/c/test-shop"));
+        org.junit.Assert.assertNull(LinkPolicy.chatSlug(null));
+    }
 }

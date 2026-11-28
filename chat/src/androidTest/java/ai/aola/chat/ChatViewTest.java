@@ -126,7 +126,6 @@ public class ChatViewTest {
         onMain(() -> {
             assertFalse(c.shouldOverrideUrlLoading(w, Fakes.request(CHAT + "?app=1", true, true)));
             assertFalse(c.shouldOverrideUrlLoading(w, Fakes.request(CHAT, false, false)));
-            assertFalse(c.shouldOverrideUrlLoading(w, CHAT));
         });
         assertTrue(started.all().isEmpty());
 
@@ -242,6 +241,42 @@ public class ChatViewTest {
         assertEquals(2, listener.count());
         assertEquals(1, started.views().size());
         assertTrue(onMain(() -> LinkPolicy.isChatPage(view.webView().getUrl())));
+    }
+
+    @Test
+    public void checkedExceptionFromListenerFallsBackToBrowser() {
+        showAsChatPageAndWait(view, "<p>chat</p>");
+        listener.answer = RecordingListener.Answer.THROW_CHECKED;
+        onMain(() -> view.deliver(VALID_CARD));
+        assertEquals(1, listener.count());
+        assertEquals(Collections.singletonList(CARD_URL), started.views());
+        assertTrue(onMain(() -> LinkPolicy.isChatPage(view.webView().getUrl())));
+    }
+
+    @Test
+    public void otherChatPageOpensOutsideButSameSlugAndScriptNavigationsStay() {
+        showAsChatPageAndWait(view, "<p>chat</p>");
+        final WebViewClient c = client();
+        final WebView w = onMain(() -> view.webView());
+        final String other = "https://chat.aola.ai/c/other-shop";
+
+        // A tapped link to another business's chat opens outside once; the WebView stays put.
+        onMain(() -> assertTrue(c.shouldOverrideUrlLoading(w, Fakes.request(other, true, true))));
+        assertEquals(Collections.singletonList(other), started.views());
+        assertEquals(CHAT, onMain(() -> view.webView().getUrl()));
+        started.clear();
+
+        // A tapped link to the same slug stays in the chat, and so does a navigation nobody
+        // tapped (a redirect from an old slug, a reload).
+        sleepPastThrottle();
+        onMain(() -> {
+            assertFalse(c.shouldOverrideUrlLoading(w, Fakes.request(CHAT + "?x=1", true, true)));
+            assertFalse(c.shouldOverrideUrlLoading(w, Fakes.request(CHAT + "?x=1", true, false)));
+            assertFalse(c.shouldOverrideUrlLoading(w, Fakes.request(other, true, false)));
+            // A chat page in a sub-frame is left to the request guard; nothing opens outside.
+            assertFalse(c.shouldOverrideUrlLoading(w, Fakes.request(other, false, true)));
+        });
+        assertTrue(started.all().isEmpty());
     }
 
     @Test

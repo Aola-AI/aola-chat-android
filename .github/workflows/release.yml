@@ -33,17 +33,24 @@ jobs:
           distribution: temurin
           java-version: '17'
       - name: Check
-        run: ./gradlew :chat:check assembleRelease :sample:assembleDebug
-      - name: The published POM must list no dependencies
+        run: ./gradlew :chat:check assembleRelease :sample:assembleDebug :sample:lint
+      - name: The published POM and module metadata must list no dependencies
         env:
           TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          ./gradlew :chat:generatePomFileForMavenPublication "-PVERSION=$TAG"
-          if grep -q "<dependency>" chat/build/publications/maven/pom-default.xml; then
-            echo "The POM lists a dependency; the library must have none."
+          ./gradlew :chat:generatePomFileForMavenPublication :chat:generateMetadataFileForMavenPublication "-PVERSION=$TAG"
+          pom=chat/build/publications/maven/pom-default.xml
+          module=chat/build/publications/maven/module.json
+          test -s "$pom" || { echo "No POM was generated at $pom"; exit 1; }
+          test -s "$module" || { echo "No module metadata was generated at $module"; exit 1; }
+          if grep -q "<dependenc" "$pom"; then
+            echo "The POM lists dependencies; the library must have none."
             exit 1
           fi
+          jq -e '(.variants | length) > 0 and all(.variants[];
+              ((.dependencies // []) | length) == 0 and ((.dependencyConstraints // []) | length) == 0)' \
+            "$module" > /dev/null || { echo "The module metadata must have variants and list no dependencies."; exit 1; }
       - name: Publish to Maven Central
         env:
           TAG: ${{ github.ref_name }}

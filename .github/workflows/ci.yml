@@ -22,12 +22,49 @@ jobs:
           distribution: temurin
           java-version: '17'
       - name: Check, build the library and build the sample
-        run: ./gradlew :chat:check assembleRelease :sample:assembleDebug
-      - name: The published POM must list no dependencies
+        run: ./gradlew :chat:check assembleRelease :sample:assembleDebug :sample:lint
+      - name: The published POM and module metadata must list no dependencies
         run: |
           set -euo pipefail
-          ./gradlew :chat:generatePomFileForMavenPublication
-          ! grep -q "<dependency>" chat/build/publications/maven/pom-default.xml
+          ./gradlew :chat:generatePomFileForMavenPublication :chat:generateMetadataFileForMavenPublication
+          pom=chat/build/publications/maven/pom-default.xml
+          module=chat/build/publications/maven/module.json
+          test -s "$pom" || { echo "No POM was generated at $pom"; exit 1; }
+          test -s "$module" || { echo "No module metadata was generated at $module"; exit 1; }
+          if grep -q "<dependenc" "$pom"; then
+            echo "The POM lists dependencies; the library must have none."
+            exit 1
+          fi
+          jq -e '(.variants | length) > 0 and all(.variants[];
+              ((.dependencies // []) | length) == 0 and ((.dependencyConstraints // []) | length) == 0)' \
+            "$module" > /dev/null || { echo "The module metadata must have variants and list no dependencies."; exit 1; }
+
+  # The instrumented tests on an Android 15 emulator. The live test is skipped (no slug given).
+  device-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run the instrumented tests on an API 35 emulator
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          script: ./gradlew :chat:connectedDebugAndroidTest
 
   secrets:
     runs-on: ubuntu-latest

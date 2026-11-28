@@ -38,6 +38,9 @@ dependencies {
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.rules)
     androidTestImplementation(libs.androidx.test.junit)
+    // Tests only: a proxy override that keeps WebView traffic on the device, and the WebView
+    // version for the live test. The library itself never uses it.
+    androidTestImplementation(libs.androidx.webkit)
 }
 
 // The published library must have no runtime dependencies. Fails if the release runtime

@@ -14,6 +14,7 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assume.assumeTrue;
 
 import android.content.ComponentName;
 import android.content.Context;
@@ -360,8 +361,10 @@ public class ChatViewTest {
     }
 
     @Test
-    public void activityRecreatesWithSameAddress() {
-        // This one opens the real activity, which loads the chat page from chat.aola.ai.
+    public void activityRecreatesWithSameAddress() throws Exception {
+        // The real activity loads its address by itself. Every WebView request of this process goes
+        // to a local dead-end proxy, so nothing reaches chat.aola.ai (the loads simply fail).
+        assumeTrue("this WebView cannot override its proxy", LocalDeadEndProxy.isSupported());
         started.close(); // let the activity start
         scenario.close();
         scenario = null;
@@ -370,10 +373,13 @@ public class ChatViewTest {
                 .putExtra("ai.aola.chat.SLUG", "test-shop")
                 .putExtra("ai.aola.chat.REF", "recreate-test");
         final String expected = ChatAddress.build("test-shop", "recreate-test", Locale.getDefault().getLanguage());
-        try (ActivityScenario<AolaChatActivity> s = ActivityScenario.launch(intent)) {
+        try (LocalDeadEndProxy proxy = new LocalDeadEndProxy();
+                ActivityScenario<AolaChatActivity> s = ActivityScenario.launch(intent)) {
             final AtomicReference<String> before = new AtomicReference<>();
             s.onActivity(a -> before.set(a.chatView().webView().getUrl()));
             assertEquals(expected, before.get());
+            assertFalse("the first load reached the proxy", proxy.awaitRequests(1).isEmpty());
+
             s.recreate();
             s.onActivity(a -> {
                 assertEquals("test-shop", a.getIntent().getStringExtra("ai.aola.chat.SLUG"));
@@ -381,6 +387,11 @@ public class ChatViewTest {
                 assertNotNull(a.chatView().webView());
                 assertEquals(expected, a.chatView().webView().getUrl());
             });
+            List<String> requests = proxy.awaitRequests(2);
+            assertTrue("both loads reached the proxy: " + requests, requests.size() >= 2);
+            for (String r : requests) {
+                assertTrue("only the chat page was asked for: " + requests, r.startsWith("CONNECT chat.aola.ai:443 "));
+            }
         }
     }
 }

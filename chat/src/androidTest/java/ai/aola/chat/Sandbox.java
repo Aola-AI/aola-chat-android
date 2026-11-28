@@ -1,10 +1,5 @@
 package ai.aola.chat;
 
-import android.graphics.Bitmap;
-import android.net.http.SslError;
-import android.webkit.RenderProcessGoneDetail;
-import android.webkit.SslErrorHandler;
-import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
@@ -19,22 +14,19 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Test-only network sandbox. It wraps the library's own WebViewClient and forwards every call to
- * it unchanged; the only thing it adds is that a request the library lets through is answered
- * here from memory instead of the network. So the tests exercise the real policy while nothing
- * leaves the emulator.
+ * Test-only network sandbox around the library's own WebViewClient (see {@link ForwardingClient}):
+ * a request the library lets through is answered here from memory instead of the network. So the
+ * tests exercise the real policy while nothing leaves the emulator.
  *
  * <p>Pages are keyed by address without the query. Unknown addresses get an empty 404.
  */
-@SuppressWarnings("deprecation")
-final class Sandbox extends WebViewClient {
-    private final WebViewClient library;
+final class Sandbox extends ForwardingClient {
     private final Map<String, String> pages = new HashMap<>();
     private final Set<String> failing = new HashSet<>();
     private final Map<String, Integer> served = new HashMap<>();
 
     private Sandbox(WebViewClient library) {
-        this.library = library;
+        super(library);
     }
 
     /** Wraps the client of the view's current WebView. Call on the main thread. */
@@ -71,8 +63,7 @@ final class Sandbox extends WebViewClient {
     }
 
     @Override
-    public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-        WebResourceResponse fromLibrary = library.shouldInterceptRequest(view, request);
+    WebResourceResponse afterLibrary(WebResourceRequest request, WebResourceResponse fromLibrary) {
         if (fromLibrary != null) {
             return fromLibrary;
         }
@@ -101,50 +92,5 @@ final class Sandbox extends WebViewClient {
         }
         return new WebResourceResponse("text/html", "utf-8",
                 new ByteArrayInputStream(html.getBytes(Charset.forName("UTF-8"))));
-    }
-
-    @Override
-    public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-        return library.shouldOverrideUrlLoading(view, request);
-    }
-
-    @Override
-    public boolean shouldOverrideUrlLoading(WebView view, String url) {
-        return library.shouldOverrideUrlLoading(view, url);
-    }
-
-    @Override
-    public void onPageStarted(WebView view, String url, Bitmap favicon) {
-        library.onPageStarted(view, url, favicon);
-    }
-
-    @Override
-    public void onPageFinished(WebView view, String url) {
-        library.onPageFinished(view, url);
-    }
-
-    @Override
-    public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
-        library.onReceivedError(view, request, error);
-    }
-
-    @Override
-    public void onReceivedError(WebView view, int errorCode, String description, String failingUrl) {
-        library.onReceivedError(view, errorCode, description, failingUrl);
-    }
-
-    @Override
-    public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse response) {
-        library.onReceivedHttpError(view, request, response);
-    }
-
-    @Override
-    public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
-        library.onReceivedSslError(view, handler, error);
-    }
-
-    @Override
-    public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
-        return library.onRenderProcessGone(view, detail);
     }
 }

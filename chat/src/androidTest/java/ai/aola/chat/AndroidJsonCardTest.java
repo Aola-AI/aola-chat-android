@@ -101,7 +101,7 @@ public class AndroidJsonCardTest {
             "{\"type\":\"aola:open\",\"url\":\"" + q + "\",\"item_id\":\"a1b2c3d4\",\"kind\":\"event\"/*,\"x\":\"y\"*/,\"x\":\"y\"}",
             "{type:aola:open,url:\"" + q + "\",item_id:\"a1b2c3d4\",kind:\"event\"}",
             "{\"type\":\"aola:open\",\"url\":javascript:alert(1),\"item_id\":\"a1b2c3d4\",\"kind\":\"event\"}",
-            "{'type':'aola:open','url':'https://x.ge/a​b','item_id':'a1b2c3d4','kind':'event'}",
+            "{'type':'aola:open','url':'https://x.ge/a\u200bb','item_id':'a1b2c3d4','kind':'event'}", // a raw zero-width space
             "{\"type\":\"aola:open\",\"url\":\"" + q + "\",\"item_id\":0x1f,\"kind\":\"event\"}",
             "{\"type\":\"aola:open\",\"url\":\"" + q + "\",\"item_id\":\"a1b2c3d4\",\"kind\":\"event\"} trailing",
             "{\"type\":\"aola:open\",\"url\":\"" + q + "\",\"item_id\":\"a1b2c3d4\",\"kind\":\"event\"}{}",

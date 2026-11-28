@@ -3,4 +3,13 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <application>
+        <!-- Not exported: only the app itself can open the chat, through AolaChat.open. -->
+        <activity
+            android:name="ai.aola.chat.AolaChatActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar"
+            android:windowSoftInputMode="adjustResize" />
+    </application>
+
 </manifest>

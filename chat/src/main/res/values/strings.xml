@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Shown when the chat could not be loaded; tapping it tries again. -->
+    <string name="aola_chat_retry">Couldn\'t load the chat. Tap to try again.</string>
+</resources>

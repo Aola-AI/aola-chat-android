@@ -8,6 +8,7 @@ android {
 
     defaultConfig {
         minSdk = 21
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         consumerProguardFiles("consumer-rules.pro")
     }
 
@@ -30,6 +31,13 @@ dependencies {
     testImplementation(libs.junit)
     // Test-only: on the JVM the Android stubs of org.json do nothing. Not shipped.
     testImplementation(libs.orgJson)
+
+    // Instrumented tests only (run on an emulator); never part of the published library.
+    androidTestImplementation(libs.junit)
+    androidTestImplementation(libs.androidx.test.core)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.rules)
+    androidTestImplementation(libs.androidx.test.junit)
 }
 
 // The published library must have no runtime dependencies. Fails if the release runtime

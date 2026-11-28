@@ -1,8 +1,8 @@
 pluginManagement {
+    // Every plugin (AGP, vanniktech maven-publish) and its dependencies come from these two.
     repositories {
         google()
         mavenCentral()
-        gradlePluginPortal()
     }
 }
 

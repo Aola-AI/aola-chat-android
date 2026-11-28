@@ -50,21 +50,28 @@ dependencies {
 }
 
 // The published library must have no runtime dependencies. Fails if the release runtime
-// classpath resolves any artifact. It captures the resolution result as a Provider (not the
-// Configuration), so the task works with the configuration cache.
+// classpath resolves any artifact, or declares one that can't be resolved. It captures the
+// resolution result as a Provider (not the Configuration), so the task works with the
+// configuration cache.
 tasks.register("verifyNoRuntimeDependencies") {
     val root = configurations.named("releaseRuntimeClasspath")
         .flatMap { it.incoming.resolutionResult.rootComponent }
     doLast {
         val seen = mutableSetOf<ResolvedComponentResult>()
         val queue = ArrayDeque<ResolvedComponentResult>()
+        val unresolved = mutableListOf<String>()
         queue.add(root.get())
         while (queue.isNotEmpty()) {
             val component = queue.removeFirst()
             if (!seen.add(component)) continue
-            component.dependencies.filterIsInstance<ResolvedDependencyResult>().forEach { queue.add(it.selected) }
+            component.dependencies.forEach {
+                when (it) {
+                    is ResolvedDependencyResult -> queue.add(it.selected)
+                    is UnresolvedDependencyResult -> unresolved.add(it.requested.displayName)
+                }
+            }
         }
-        val found = seen.filter { it.id !is ProjectComponentIdentifier }.map { it.id.displayName }
+        val found = seen.filter { it.id !is ProjectComponentIdentifier }.map { it.id.displayName } + unresolved
         check(found.isEmpty()) { "Library has runtime dependencies: $found" }
     }
 }

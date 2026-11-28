@@ -4,7 +4,7 @@ Show your business's Aola chat inside your Android app, in one line of Kotlin or
 
 ## Requirements
 
-Android 7.0 (API 24) or later, with an up-to-date Android System WebView.
+Android 7.0 (API 24) or later, with an up-to-date Android System WebView. Your app must compile with `compileSdk` 35 or later.
 
 ## Install
 

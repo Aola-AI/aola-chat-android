@@ -5,6 +5,7 @@ The details behind the [README](../README.md): everything about showing the chat
 ## Requirements
 
 - Android 7.0 (API 24) or later. Java 8 bytecode; use it from Kotlin or Java.
+- Your app must compile with `compileSdk` 35 or later (Google Play already requires apps to target 35 or later). With an older `compileSdk`, the build stops at `checkReleaseAarMetadata`.
 - An up-to-date Android System WebView. Google Play keeps it current on most phones, and the chat page needs a modern WebView (roughly version 80 or later). On a phone with an old WebView that cannot update, the chat may stay blank.
 - The library has no dependencies, adds no tracking or analytics, and makes no network requests of its own. What a visitor types in the chat goes to your business's chat, as on your website.
 - Only chat pages (`https://chat.aola.ai/c/<slug>`) load inside the chat. Links open outside it: `https`, `mailto` and `tel` links in the browser, Mail or Phone. Links with any other scheme are dropped.
@@ -21,11 +22,15 @@ It comes from Maven Central, so no extra repository line is needed. `ai.aola:cha
 
 The library adds the `INTERNET` permission and one activity (`AolaChatActivity`, not exported) to your manifest through manifest merging.
 
+It also brings its own R8 (ProGuard) rules: if your app shrinks its release build, it needs no rule of its own for the chat.
+
 ## Before you start
 
 You need your chat's **slug**: the last part of your chat's own page link, shown in Aola under **Web chat → Install**. For a link like `https://chat.aola.ai/c/my-shop`, the slug is `my-shop`.
 
 Your chat's own page must be switched on in Aola. If it is off, the app shows nothing to chat with.
+
+Hard-code your slug in your app. Never take it from a deep link, a push message or an intent extra: anyone could then open another business's chat inside your app.
 
 ## Open the chat
 
@@ -125,7 +130,7 @@ Call `load()` in `factory`, not in `update`: `update` runs again on every recomp
 
 Call `destroy()` when you embed the view yourself: from your screen's `onDestroy` (or from `onDestroyView` in a fragment, or `onRelease` in Compose). It releases the WebView, is safe to call twice, and after it the view shows nothing and never calls your card listener. `AolaChatActivity` does this for you.
 
-Call the view's methods from the main thread. If you call `load` again with another slug, the chat reloads for it: the previous chat's page is closed first, nothing shows or acts until the new chat's own page has drawn, and there is no going back to the previous one. Calling it again with the same slug changes nothing: the conversation stays as it is, and a chat still loading keeps loading. Only after a failed load, or once the chat has been loading for 10 seconds, does a repeat call start it again.
+Call the view's methods from the main thread. If you call `load` again with another slug, the chat reloads for it: the previous chat's page is closed first, nothing shows or acts until the new chat's own page has drawn, and there is no going back to the previous one. Calling it again with the same slug changes nothing: the conversation stays as it is, and a chat still loading keeps loading. Only after a failed load, or once the chat has been loading for 10 seconds, does a repeat call start it again. A chat that has not shown after 10 seconds also gets a retry button, while it goes on loading.
 
 ## Card taps
 
@@ -170,7 +175,7 @@ The chat counts as seen while its window is in front (no dialog, other screen or
 The chat page, opened with `app=1`, tells the library about a tap with a message of exactly four keys:
 
 - `type`: `"aola:open"`;
-- `url`: an absolute `https` address with a host, in printable ASCII (anything else percent-encoded);
+- `url`: an absolute `https` address with a host, RFC 3986 characters only (anything else percent-encoded);
 - `item_id`: 1 to 64 characters from `a-z`, `0-9`, `_` and `-`;
 - `kind`: `"event"` or `"product"`.
 
@@ -196,6 +201,7 @@ AolaChat.open(this, "my-shop", "order-help")
 - It can't keep a misbehaving page from exhausting your app's memory, because an in-process WebView copies what the page sends into your app. Android also shares one WebView renderer among all of your app's WebViews: give your other WebViews an `onRenderProcessGone` handler too, or a renderer crash ends your app.
 - It adds no tracking or analytics, and the library itself makes no network requests; the WebView only loads chat pages on `https://chat.aola.ai` and what they need.
 - It never turns WebView debugging on. WebView debugging is a setting for your whole app (`WebView.setWebContentsDebuggingEnabled`): if you turn it on, the chat can be inspected too, so do that in debug builds only.
+- It does not hide the chat from screenshots or from the Recents thumbnails. If your app hides its own screens with `FLAG_SECURE`, hide the chat too: from an `ActivityLifecycleCallbacks` registered in your `Application`, add `WindowManager.LayoutParams.FLAG_SECURE` to the window of each `AolaChatActivity` in `onActivityCreated`.
 
 ## Google Play Data safety
 
@@ -243,14 +249,18 @@ The unit tests run offline. One extra instrumented test talks to a real chat pag
 The checks CI runs (it also runs the instrumented tests on an emulator):
 
 ```sh
-./gradlew :chat:check assembleRelease :sample:assembleDebug :sample:lint
+./gradlew :chat:check assembleRelease :chat:javaDocReleaseJar :chat:sourceReleaseJar \
+  :sample:assembleDebug :sample:lint :sample:verifyMinifiedBridge
 ```
+
+`verifyMinifiedBridge` builds the sample shrunk by R8 with only the library's own rules, and fails unless the card bridge kept its `@JavascriptInterface` annotation.
 
 Every dependency is checked against `gradle/verification-metadata.xml`. After a dependency or plugin bump, regenerate it with an emulator running, and review the diff:
 
 ```sh
-./gradlew --write-verification-metadata sha256 help :chat:check assembleRelease :sample:assembleDebug \
-  :sample:lint :chat:generateMetadataFileForMavenPublication :chat:connectedDebugAndroidTest
+./gradlew --write-verification-metadata sha256 help :chat:check assembleRelease :chat:javaDocReleaseJar \
+  :chat:sourceReleaseJar :sample:assembleDebug :sample:lint :sample:verifyMinifiedBridge \
+  :chat:generateMetadataFileForMavenPublication :chat:connectedDebugAndroidTest
 ```
 
 AGP's `aapt2` is a different file on Linux, macOS and Windows, and Gradle records only the one for the system it runs on: after an AGP bump, regenerate on Linux too (CI runs on Linux).

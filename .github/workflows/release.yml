@@ -33,7 +33,9 @@ jobs:
           distribution: temurin
           java-version: '17'
       - name: Check
-        run: ./gradlew :chat:check assembleRelease :sample:assembleDebug :sample:lint
+        run: |
+          ./gradlew :chat:check assembleRelease :chat:javaDocReleaseJar :chat:sourceReleaseJar \
+            :sample:assembleDebug :sample:lint :sample:verifyMinifiedBridge
       - name: The published POM and module metadata must list no dependencies
         env:
           TAG: ${{ github.ref_name }}

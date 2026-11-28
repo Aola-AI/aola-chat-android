@@ -21,8 +21,12 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Check, build the library and build the sample
-        run: ./gradlew :chat:check assembleRelease :sample:assembleDebug :sample:lint
+      # Also builds the javadoc and sources jars that a release publishes, and an R8-shrunk sample
+      # that must keep the card bridge's @JavascriptInterface with the library's own rules alone.
+      - name: Check, build the library and its jars, build the sample and its shrunk variant
+        run: |
+          ./gradlew :chat:check assembleRelease :chat:javaDocReleaseJar :chat:sourceReleaseJar \
+            :sample:assembleDebug :sample:lint :sample:verifyMinifiedBridge
       - name: The published POM and module metadata must list no dependencies
         run: |
           set -euo pipefail

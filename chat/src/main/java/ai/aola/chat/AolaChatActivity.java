@@ -45,13 +45,23 @@ public final class AolaChatActivity extends Activity {
     /**
      * From API 30 the chat draws behind the system bars and keeps its content clear of them and of
      * the keyboard with padding, the same way on every version (API 35 always draws edge to edge).
-     * Older versions resize the window for the keyboard themselves ({@code adjustResize}).
+     * The bars are see-through, so the chat's white page shows under their dark icons; the theme's
+     * own bars are opaque (grey, and black for the navigation bar on Android 11 to 13), and dark
+     * icons barely show on them. With 3-button navigation Android still draws a scrim behind the
+     * buttons, since navigation bar contrast stays enforced. API 35 makes the bars see-through by
+     * itself for apps that target it, and ignores the colours set here.
+     *
+     * <p>Older versions keep the theme's bars, with light icons, and resize the window for the
+     * keyboard themselves ({@code adjustResize}).
      */
+    @SuppressWarnings("deprecation") // the bar colours are deprecated from API 35, where bars are see-through
     private static void drawEdgeToEdge(Window window, View content) {
         if (Build.VERSION.SDK_INT < 30) {
             return;
         }
         window.setDecorFitsSystemWindows(false);
+        window.setStatusBarColor(Color.TRANSPARENT);
+        window.setNavigationBarColor(Color.TRANSPARENT);
         content.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
             @Override
             public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {

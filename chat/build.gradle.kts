@@ -31,3 +31,17 @@ dependencies {
     // Test-only: on the JVM the Android stubs of org.json do nothing. Not shipped.
     testImplementation(libs.orgJson)
 }
+
+// The published library must have no runtime dependencies. Fails if the release runtime
+// classpath resolves any artifact.
+val verifyNoRuntimeDependencies by tasks.registering {
+    val classpath = configurations.named("releaseRuntimeClasspath")
+    doLast {
+        val found = classpath.get().incoming.resolutionResult.allComponents
+            .filter { it.id !is ProjectComponentIdentifier }
+            .map { it.id.displayName }
+        check(found.isEmpty()) { "Library has runtime dependencies: $found" }
+    }
+}
+
+tasks.named("check") { dependsOn(verifyNoRuntimeDependencies) }

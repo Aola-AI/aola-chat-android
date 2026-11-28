@@ -112,11 +112,11 @@ fun SupportChat(modifier: Modifier = Modifier) {
 
 Call `destroy()` when you embed the view yourself: from your screen's `onDestroy` (or from `onDestroyView` in a fragment, or `DisposableEffect` in Compose). It releases the WebView, is safe to call twice, and after it the view shows nothing and never calls your card listener. `AolaChatActivity` does this for you.
 
-Call the view's methods from the main thread. If you call `load` again with another slug, the chat reloads for it.
+Call the view's methods from the main thread. If you call `load` again with another slug, the chat reloads for it. Until the new chat has drawn, the previous one stays hidden and can't act, and afterwards there is no going back to it.
 
 ## Card taps
 
-When a visitor taps an event or product card, the library tells your app. Open your own screen for it and return `true`. Return `false` (or set no listener) and the card's link opens in the browser. A listener that throws is treated like `false`, and the chat stays open.
+When a visitor taps an event or product card, the library tells your app. Open your own screen for it and return `true`. Return `false` (or set no listener) and the card's link opens in the browser (or nowhere, if it is a link your own app would open). A listener that throws is treated like `false`, and the chat stays open.
 
 Set the listener once, for example in `Application.onCreate`:
 
@@ -148,7 +148,9 @@ AolaChat.setOnCardTapListener((context, card) -> {
 
 Route by `card.getUrl()`, the item's page on your website: map it to your own screen the way your app already handles links to your website. It may carry extra query parameters (tracking ones, for example). Treat it as untrusted and check its host before you open one of your own screens with it. `card.getItemId()` is Aola's short id for the item, useful in your logs; it is not your catalog's id.
 
-The listener is static: the library keeps it until you replace it, so do not capture an `Activity` in it. Use the `context` it is given (the context of the chat screen). It runs on the main thread, only while the chat is on screen and in front, and at most once a second: the page can send card messages without a tap, so extra ones are dropped. The same limit applies to links that open outside the chat.
+The listener is static: the library keeps it until you replace it, so do not capture an `Activity` in it. Use the `context` it is given (the context of the chat screen). It runs on the main thread, only while the visitor can see the chat, and at most once a second: the page can send card messages without a tap, so extra ones are dropped. The same limits apply to links that open outside the chat.
+
+The chat counts as seen while its window is in front (no dialog, other screen or app over it), the screen is on, the chat is at least 100 × 100 dp, at least half of it is on screen (not scrolled away or moved off the side) and not under an opaque view, and it is not faded out (the alpha of the view and its parents together is at least 0.5). The library notices your own views with an opaque background drawn over the chat, but not every cover: not a rounded or see-through sheet or drawer, for example, nor Compose content drawn over it. While a screen of your own covers the chat, make the chat view `INVISIBLE` or `GONE`, or destroy it.
 
 ### The card message
 
@@ -173,10 +175,11 @@ AolaChat.open(this, "my-shop", "order-help")
 ## What the library does and does not do
 
 - It shows one chat page in a WebView and passes card taps to your app.
-- Only chat pages (`https://chat.aola.ai/c/<slug>`) load in the WebView, in any frame, and never in a new window or pop-up.
-- Other links open outside the chat, and only `https`, `mailto` and `tel` are allowed; everything else is dropped. A link opens only after recent user activation (Android's gesture flag), at most once a second, and only while the chat is in front and visible. A link to another business's chat page opens in the browser.
+- Only chat pages (`https://chat.aola.ai/c/<slug>`) load in the WebView, only in its main frame (the chat page uses no frames, so no frame loads anything), and never in a new window or pop-up.
+- Other links open outside the chat, and only `https`, `mailto` and `tel` are allowed; everything else is dropped. A link opens only after recent user activation (Android's gesture flag), at most once a second, and only while the visitor can see the chat. A link the visitor taps to another business's chat page opens in the browser; a redirect or a script navigation to one without a recent user action stays in the chat.
+- A link, or a card your listener leaves to the browser, is dropped when your own app would open it (one of your App Links, for example): the page never starts your app's own screens. Card taps reach your listener first, and that is where your app opens its own screens.
 - The page cannot use the camera, the microphone or the location, and cannot open a file picker: the library turns those requests down.
-- If the chat page's renderer crashes, the chat view shows a retry button instead of taking your app down.
+- It checks and bounds everything it receives from the page, and it survives a crash of the chat page's renderer: the chat shows a retry button. It can't keep a misbehaving page from exhausting your app's memory, because an in-process WebView copies what the page sends into your app. Android also shares one WebView renderer among all of your app's WebViews: give your other WebViews an `onRenderProcessGone` handler too, or a renderer crash ends your app. On Android 7 the renderer runs inside your app's process, so a renderer crash ends the app.
 - It adds no tracking or analytics, and the library itself makes no network requests; the WebView only loads chat pages on `https://chat.aola.ai` and what they need.
 - It never turns WebView debugging on. WebView debugging is a setting for your whole app (`WebView.setWebContentsDebuggingEnabled`): if you turn it on, the chat can be inspected too, so do that in debug builds only.
 
@@ -193,10 +196,10 @@ You make the declaration for your app; check it against what your chat actually 
 
 ## Security
 
-- Only chat pages load in the WebView, in any frame. Other links open outside (https, mailto and tel only).
+- Only chat pages load in the WebView, and only in its main frame. Other links open outside (https, mailto and tel only), never in your own app, and only while the chat can be seen.
 - Card links are untrusted: check `card.getUrl().getHost()` before you open your own screen.
 - Camera, microphone, location and file pickers are denied; pop-ups are refused.
-- A crash of the chat page's renderer never kills your app.
+- The chat survives a crash of its page's renderer. A misbehaving page can still exhaust your app's memory, and the renderer is shared with your app's other WebViews (see above).
 - Report vulnerabilities privately, see [SECURITY.md](SECURITY.md).
 - `https://github.com/Aola-AI/aola-chat-android` is the only official source, and `ai.aola:chat` the only official coordinates.
 

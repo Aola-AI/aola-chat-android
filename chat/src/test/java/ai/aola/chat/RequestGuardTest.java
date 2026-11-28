@@ -25,9 +25,14 @@ public class RequestGuardTest {
     }
 
     @Test
-    public void chatPageAllowedInAnyFrame() {
+    public void chatPageAllowedOnlyInTheMainFrame() {
         assertFalse(RequestGuard.blocks("https://chat.aola.ai/c/test-shop?app=1", true, frameNavigation()));
-        assertFalse(RequestGuard.blocks("https://chat.aola.ai/c/test-shop", false, frameNavigation()));
+        assertFalse(RequestGuard.blocks("https://chat.aola.ai/c/test-shop?app=1", true, Collections.<String, String>emptyMap()));
+        // The chat page uses no frames, so no chat page (this business's or another's) may load in one.
+        assertTrue(RequestGuard.blocks("https://chat.aola.ai/c/test-shop", false, frameNavigation()));
+        assertTrue(RequestGuard.blocks("https://chat.aola.ai/c/other-shop?app=1", false, frameNavigation()));
+        assertTrue(RequestGuard.blocks("https://chat.aola.ai/c/test-shop", false, headers("Accept", "text/html")));
+        assertTrue(RequestGuard.blocks("https://chat.aola.ai/c/test-shop", false, headers("Upgrade-Insecure-Requests", "1")));
     }
 
     @Test
@@ -121,7 +126,7 @@ public class RequestGuardTest {
         for (String accept : accepts) {
             Map<String, String> h = headers("Accept", accept, "Upgrade-Insecure-Requests", "1");
             assertTrue(accept, RequestGuard.blocks("https://evil.com/frame", false, h));
-            assertFalse(accept, RequestGuard.blocks("https://chat.aola.ai/c/test-shop", false, h));
+            assertTrue(accept, RequestGuard.blocks("https://chat.aola.ai/c/test-shop", false, h));
         }
         assertTrue(RequestGuard.blocks("https://evil.com/frame", false, headers("upgrade-insecure-requests", "1")));
         assertTrue(RequestGuard.blocks("https://evil.com/frame", false, headers("UPGRADE-INSECURE-REQUESTS", "")));

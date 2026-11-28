@@ -15,9 +15,9 @@ import java.lang.ref.WeakReference;
 import java.util.Collections;
 
 /**
- * Keeps the chat view on the chat page. Every navigation in any frame is refused unless it is the
- * chat page; a main-frame navigation that follows recent user activation (Android's gesture
- * flag) may open outside the app instead, bounded by the one-second gate.
+ * Keeps the chat view on the chat page. Only the main frame may navigate, and only to a chat page;
+ * a main-frame navigation that follows recent user activation (Android's gesture flag) may open
+ * outside the app instead, bounded by the one-second gate. Frames never load anything.
  */
 final class ChatWebViewClient extends WebViewClient {
     private final WeakReference<AolaChatView> owner;
@@ -28,31 +28,60 @@ final class ChatWebViewClient extends WebViewClient {
 
     @Override
     public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-        return refuse(request.getUrl().toString(), request.isForMainFrame(), request.hasGesture());
+        return refuse(request.getUrl().toString(), request.isForMainFrame(), request.hasGesture(),
+                request.isRedirect());
     }
 
     /** True when the navigation must not happen in the WebView. */
-    private boolean refuse(String url, boolean mainFrame, boolean activated) {
+    private boolean refuse(String url, boolean mainFrame, boolean activated, boolean redirect) {
+        if (!mainFrame) {
+            return true; // the chat page uses no frames
+        }
         AolaChatView chat = owner.get();
+        if (chat != null && chat.isSwitching() && !redirect && !chat.isLoading(url)) {
+            // Another chat is on its way: the page still showing (hidden) may not navigate at all,
+            // so it cannot cancel the switch or put itself or another chat in its place. Only the
+            // load the app asked for, and its server redirects, go on.
+            return true;
+        }
         if (LinkPolicy.isChatPage(url)) {
             // Another business's chat page, reached by a tap, opens outside like any other link.
             // Without user activation (a redirect from an old slug, a reload) it stays allowed.
-            if (chat != null && mainFrame && activated && chat.isOtherChat(url)) {
+            if (chat != null && activated && chat.isOtherChat(url)) {
                 chat.openLinkOutside(url);
                 return true;
             }
             return false;
         }
-        if (chat != null && mainFrame && activated) {
+        if (chat != null && activated) {
             chat.openLinkOutside(url);
         }
         return true;
     }
 
+    /** The new page has drawn: nothing of the previous page is shown any more. */
+    @Override
+    public void onPageCommitVisible(WebView view, String url) {
+        AolaChatView chat = owner.get();
+        if (chat != null) {
+            chat.onPageShown(view, url);
+        }
+    }
+
+    /** Also ends a switch when the page finished without reporting its first frame. */
+    @Override
+    public void onPageFinished(WebView view, String url) {
+        AolaChatView chat = owner.get();
+        if (chat != null) {
+            chat.onPageShown(view, url);
+        }
+    }
+
     /**
      * The WebView does not ask {@link #shouldOverrideUrlLoading} about {@code https} pages in
-     * sub-frames or about form POSTs, so documents are checked again here. A refused one gets
-     * "204 No Content", which makes the WebView drop that navigation and stay where it was.
+     * sub-frames or about form POSTs, so documents are checked again here (see {@link
+     * RequestGuard}). A refused one gets "204 No Content", which makes the WebView drop that
+     * navigation and stay where it was.
      */
     @Override
     public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {

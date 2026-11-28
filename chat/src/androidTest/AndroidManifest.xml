@@ -7,6 +7,19 @@
             android:name="ai.aola.chat.TestHostActivity"
             android:exported="false"
             android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+        <!-- Test-only: the "host app" handles links to its own web domain (own-app.example is a
+             reserved name that never resolves). Exported, as an App Link screen must be on
+             Android 14+ to receive implicit intents. -->
+        <activity
+            android:name="ai.aola.chat.OwnLinkActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="own-app.example" />
+            </intent-filter>
+        </activity>
     </application>
 
 </manifest>

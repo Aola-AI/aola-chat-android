@@ -122,10 +122,11 @@ public class ChatViewTest {
         final WebViewClient c = client();
         final WebView w = onMain(() -> view.webView());
 
-        // The chat page loads, in any frame.
+        // The chat page loads in the main frame only; no frame may load anything.
         onMain(() -> {
             assertFalse(c.shouldOverrideUrlLoading(w, Fakes.request(CHAT + "?app=1", true, true)));
-            assertFalse(c.shouldOverrideUrlLoading(w, Fakes.request(CHAT, false, false)));
+            assertTrue(c.shouldOverrideUrlLoading(w, Fakes.request(CHAT, false, false)));
+            assertTrue(c.shouldOverrideUrlLoading(w, Fakes.request(CHAT, false, true)));
         });
         assertTrue(started.all().isEmpty());
 
@@ -273,8 +274,9 @@ public class ChatViewTest {
             assertFalse(c.shouldOverrideUrlLoading(w, Fakes.request(CHAT + "?x=1", true, true)));
             assertFalse(c.shouldOverrideUrlLoading(w, Fakes.request(CHAT + "?x=1", true, false)));
             assertFalse(c.shouldOverrideUrlLoading(w, Fakes.request(other, true, false)));
-            // A chat page in a sub-frame is left to the request guard; nothing opens outside.
-            assertFalse(c.shouldOverrideUrlLoading(w, Fakes.request(other, false, true)));
+            // A chat page in a sub-frame is refused, and nothing opens outside.
+            assertTrue(c.shouldOverrideUrlLoading(w, Fakes.request(other, false, true)));
+            assertTrue(c.shouldOverrideUrlLoading(w, Fakes.request(other, false, false)));
         });
         assertTrue(started.all().isEmpty());
     }
@@ -355,7 +357,8 @@ public class ChatViewTest {
         onMain(() -> view.load("test-shop"));
         waitUntil("loaded", 10_000, () -> view.webView().getProgress() == 100);
         sleep(500);
-        assertEquals(1, sandbox.served("https://chat.aola.ai/c/broken-frame"));
+        assertEquals("the picture was asked for", 1, sandbox.served("https://chat.aola.ai/missing.png"));
+        assertEquals("no frame loads, not even a chat page", 0, sandbox.served("https://chat.aola.ai/c/broken-frame"));
         onMain(() -> assertFalse(view.isShowingRetry()));
     }
 
@@ -393,6 +396,36 @@ public class ChatViewTest {
         onMain(() -> view.load("test-shop"));
         waitUntil("first again", 10_000, () -> first.equals(view.webView().getUrl())
                 && view.webView().getVisibility() == View.VISIBLE);
+    }
+
+    @Test
+    public void cardsWorkInTheFullScreenActivity() throws Exception {
+        // The visibility checks must pass in the library's own screen (system bars, insets). The
+        // first load goes to a local dead-end proxy and fails; the retry is answered from memory.
+        assumeTrue("this WebView cannot override its proxy", LocalDeadEndProxy.isSupported());
+        started.close(); // let the activity start
+        scenario.close();
+        scenario = null;
+        Context app = ApplicationProvider.getApplicationContext();
+        Intent intent = new Intent(app, AolaChatActivity.class).putExtra("ai.aola.chat.SLUG", "test-shop");
+        final String address = ChatAddress.build("test-shop", null, Locale.getDefault().getLanguage());
+        try (LocalDeadEndProxy proxy = new LocalDeadEndProxy();
+                ActivityScenario<AolaChatActivity> s = ActivityScenario.launch(intent)) {
+            final AtomicReference<AolaChatView> ref = new AtomicReference<>();
+            s.onActivity(a -> ref.set(a.chatView()));
+            final AolaChatView chat = ref.get();
+            TestSupport.lastView = chat;
+            waitUntil("first load failed", 15_000, chat::isShowingRetry);
+            final Sandbox sandbox = onMain(() -> Sandbox.install(chat));
+            sandbox.serve(address, "<p>chat</p>");
+            onMain(() -> assertTrue(chat.retryView().performClick()));
+            waitUntil("chat shown", 10_000, () -> chat.webView().getVisibility() == View.VISIBLE
+                    && address.equals(chat.webView().getUrl())
+                    && chat.webView().getProgress() == 100
+                    && chat.hasWindowFocus());
+            onMain(() -> chat.deliver(VALID_CARD));
+            assertEquals(1, listener.count());
+        }
     }
 
     @Test

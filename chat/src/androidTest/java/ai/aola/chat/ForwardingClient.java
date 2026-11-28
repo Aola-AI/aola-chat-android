@@ -55,6 +55,16 @@ abstract class ForwardingClient extends WebViewClient {
     }
 
     @Override
+    public void onPageCommitVisible(WebView view, String url) {
+        library.onPageCommitVisible(view, url);
+    }
+
+    @Override
+    public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) {
+        library.doUpdateVisitedHistory(view, url, isReload);
+    }
+
+    @Override
     public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
         library.onReceivedError(view, request, error);
     }

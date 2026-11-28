@@ -4,14 +4,16 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Keeps every frame of the chat view on the chat page.
+ * Keeps the chat view on the chat page, with no frames.
  *
  * <p>The WebView asks {@code shouldOverrideUrlLoading} only about some navigations: never about
  * an {@code https} page loading in a sub-frame, and never about a form POST. Every network request
- * does pass {@code shouldInterceptRequest}, so this check runs there: a request that loads a
- * document (the main frame, or a sub-frame that asks for HTML or sends "Upgrade-Insecure-Requests") is refused unless it is the chat
- * page. Scripts, styles, pictures and API calls of the chat page are left alone. Pure Java so the
- * JVM tests can run it.
+ * does pass {@code shouldInterceptRequest}, so this check runs there. A request that loads a
+ * document is refused unless it is the chat page in the main frame. A sub-frame document (a
+ * request that asks for HTML or sends "Upgrade-Insecure-Requests") is always refused, even a chat
+ * page: the chat page uses no frames, and the bridge would answer a frame's script as if it were
+ * the page's. Scripts, styles, pictures and API calls of the chat page are left alone. Pure Java
+ * so the JVM tests can run it.
  */
 final class RequestGuard {
     private RequestGuard() {}
@@ -27,6 +29,9 @@ final class RequestGuard {
         String scheme = schemeOf(url);
         if ("data".equals(scheme) || "blob".equals(scheme) || "about".equals(scheme)) {
             return false; // made in memory, never fetched
+        }
+        if (!mainFrame) {
+            return true; // no network document ever loads in a frame, not even a chat page
         }
         return !LinkPolicy.isChatPage(url);
     }

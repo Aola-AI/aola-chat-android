@@ -1,5 +1,6 @@
 package ai.aola.chat;
 
+import android.os.SystemClock;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
@@ -24,6 +25,7 @@ final class Sandbox extends ForwardingClient {
     private final Map<String, String> pages = new HashMap<>();
     private final Set<String> failing = new HashSet<>();
     private final Map<String, Integer> served = new HashMap<>();
+    private final Map<String, Long> held = new HashMap<>();
 
     private Sandbox(WebViewClient library) {
         super(library);
@@ -46,6 +48,12 @@ final class Sandbox extends ForwardingClient {
     /** Requests for {@code address} fail like a dropped connection. */
     synchronized Sandbox fail(String address) {
         failing.add(key(address));
+        return this;
+    }
+
+    /** Requests for {@code address} are answered only after {@code ms} (a slow network). */
+    synchronized Sandbox hold(String address, long ms) {
+        held.put(key(address), ms);
         return this;
     }
 
@@ -72,6 +80,13 @@ final class Sandbox extends ForwardingClient {
             return null; // data: and the like never touch the network
         }
         String k = key(request.getUrl().toString());
+        Long delay;
+        synchronized (this) {
+            delay = held.get(k);
+        }
+        if (delay != null) {
+            SystemClock.sleep(delay); // on a WebView network thread, like a slow answer
+        }
         String html;
         synchronized (this) {
             Integer n = served.get(k);

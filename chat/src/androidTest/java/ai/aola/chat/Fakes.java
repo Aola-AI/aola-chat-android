@@ -13,10 +13,15 @@ final class Fakes {
     private Fakes() {}
 
     static WebResourceRequest request(final String url, final boolean mainFrame, final boolean gesture) {
+        return request(url, mainFrame, gesture, false);
+    }
+
+    static WebResourceRequest request(final String url, final boolean mainFrame, final boolean gesture,
+            final boolean redirect) {
         return new WebResourceRequest() {
             @Override public Uri getUrl() { return Uri.parse(url); }
             @Override public boolean isForMainFrame() { return mainFrame; }
-            @Override public boolean isRedirect() { return false; }
+            @Override public boolean isRedirect() { return redirect; }
             @Override public boolean hasGesture() { return gesture; }
             @Override public String getMethod() { return "GET"; }
             @Override public Map<String, String> getRequestHeaders() {

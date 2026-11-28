@@ -5,9 +5,9 @@ package ai.aola.chat;
  * the app, or hand a card to the app's listener. Both paths share one gate, so a page cannot get
  * past the limit by mixing them.
  *
- * <p>An action passes only while the chat is on screen and in front (the caller checks that and
- * passes {@code ready}), and at most once per second. An action that is refused does not start a
- * new one-second window. Pure Java so the JVM tests can drive it with a fake clock.
+ * <p>An action passes only while the visitor can see the chat (the caller checks that and passes
+ * {@code ready}), and at most once per second. An action that is refused does not start a new
+ * one-second window. Pure Java so the JVM tests can drive it with a fake clock.
  */
 final class ActionGate {
     /** Milliseconds since some fixed point that never goes backwards. */
@@ -23,6 +23,14 @@ final class ActionGate {
 
     ActionGate(Clock clock) {
         this.clock = clock;
+    }
+
+    /**
+     * True while the one-second window of the last action is still open, so nothing may pass
+     * yet. Asking changes nothing; callers ask first and skip their own checks while it is true.
+     */
+    boolean throttled() {
+        return used && clock.now() - last < MIN_INTERVAL_MS;
     }
 
     /** True if an action may happen now; the action then counts against the limit. */

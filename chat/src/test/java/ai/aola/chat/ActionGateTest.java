@@ -68,9 +68,29 @@ public class ActionGateTest {
     }
 
     @Test
+    public void throttledTellsWhetherTheWindowIsOpenWithoutUsingIt() {
+        // The chat view asks this first, so its visibility checks run at most once a second
+        // however fast the page sends.
+        assertFalse(gate.throttled());
+        assertFalse(gate.throttled()); // asking never starts a window
+        assertTrue(gate.tryAcquire(true));
+        assertTrue(gate.throttled());
+        now += 999;
+        assertTrue(gate.throttled());
+        now += 1;
+        assertFalse(gate.throttled());
+        assertTrue(gate.tryAcquire(true));
+        // A refused action does not open a window either.
+        now += 5_000;
+        assertFalse(gate.tryAcquire(false));
+        assertFalse(gate.throttled());
+    }
+
+    @Test
     public void clockGoingBackwardsDoesNotUnlock() {
         assertTrue(gate.tryAcquire(true));
         now -= 10_000; // a broken clock must not let actions through early
+        assertTrue(gate.throttled());
         assertFalse(gate.tryAcquire(true));
     }
 }

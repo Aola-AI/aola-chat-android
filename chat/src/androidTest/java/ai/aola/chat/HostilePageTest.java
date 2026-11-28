@@ -217,7 +217,11 @@ public class HostilePageTest {
         final Sandbox sandbox = onMain(() -> Sandbox.install(view));
         sandbox.serve("https://evil.example/frame",
                 "<script>AolaAndroid.postMessage(" + VALID_CARD_JS + ");</script>");
+        // Chat pages, this business's or another's, are refused in frames too: their script would
+        // reach the bridge while the main frame is the chat page.
         sandbox.serve("https://chat.aola.ai/c/frame-ok", "<script>parent.document.title='chat-frame-ran';</script>");
+        sandbox.serve("https://chat.aola.ai/c/test-shop", "<script>AolaAndroid.postMessage(" + VALID_CARD_JS + ");</script>");
+        sandbox.serve("https://chat.aola.ai/c/frame-card", "<script>AolaAndroid.postMessage(" + VALID_CARD_JS + ");</script>");
         sandbox.serve("https://chat.aola.ai/c/frame-nav",
                 "<script>setTimeout(function(){location.href='https://evil.example/frame2';},100);</script>");
         sandbox.serve("https://evil.example/frame2",
@@ -230,13 +234,18 @@ public class HostilePageTest {
                 + "<iframe src='http://evil.example/frame'></iframe>"
                 + "<iframe src='https://chat.aola.ai/c/frame-ok'></iframe>"
                 + "<iframe src='https://chat.aola.ai/c/frame-nav'></iframe>"
+                + "<iframe src='https://chat.aola.ai/c/frame-card?app=1'></iframe>"
+                + "<iframe src='https://chat.aola.ai/c/test-shop?app=1'></iframe>"
+                + "<iframe src='data:text/html;base64," + android.util.Base64.encodeToString(
+                        ("<script>AolaAndroid.postMessage(" + VALID_CARD_JS + ");</script>").getBytes(
+                                java.nio.charset.Charset.forName("UTF-8")), android.util.Base64.NO_WRAP) + "'></iframe>"
                 + "<object data='https://evil.example/object' type='text/html'></object>"
                 + "<embed src='https://evil.example/embed' type='text/html'>"
                 + "<form id='f' method='post' action='https://evil.example/post'><input name='a' value='b'></form>"
                 + "<script>setTimeout(function(){document.getElementById('f').submit();},300);"
-                + "setTimeout(function(){document.body.setAttribute('data-alive','yes');},1200);</script>");
-        waitUntil("chat frame ran", 5_000, () -> "chat-frame-ran".equals(view.webView().getTitle()));
-        sleep(2_000);
+                + "setTimeout(function(){document.title='page-ran';},1500);</script>");
+        waitUntil("page ran", 5_000, () -> "page-ran".equals(view.webView().getTitle()));
+        sleep(1_000);
 
         assertEquals(0, sandbox.served("https://evil.example/frame"));
         assertEquals(0, sandbox.served("http://evil.example/frame"));
@@ -244,7 +253,10 @@ public class HostilePageTest {
         assertEquals(0, sandbox.served("https://evil.example/post"));
         assertEquals(0, sandbox.served("https://evil.example/object"));
         assertEquals(0, sandbox.served("https://evil.example/embed"));
-        assertEquals(1, sandbox.served("https://chat.aola.ai/c/frame-ok"));
+        assertEquals(0, sandbox.served("https://chat.aola.ai/c/frame-ok"));
+        assertEquals(0, sandbox.served("https://chat.aola.ai/c/frame-nav"));
+        assertEquals(0, sandbox.served("https://chat.aola.ai/c/frame-card"));
+        assertEquals(0, sandbox.served("https://chat.aola.ai/c/test-shop"));
         assertEquals(0, listener.count());
         assertTrue(started.all().isEmpty());
         onMain(() -> {

@@ -41,12 +41,14 @@ final class ChatWebViewClient extends WebViewClient {
         AolaChatView chat = owner.get();
         if (chat != null && chat.isSwitching()) {
             // A chat is on its way: the page still there (hidden) may not navigate at all, so it
-            // can't cancel the switch or put itself or another chat in its place. Only the
-            // switch's own loads go on, and a redirect of the requested chat to another chat page.
-            if (redirect && LinkPolicy.isChatPage(url) && chat.onRedirect(url)) {
+            // can't cancel the switch or put itself or another chat in its place. WebView does not
+            // ask about the switch's own loads; of what it asks about, only a server redirect of
+            // the requested chat to another chat page goes on.
+            if (chat.isSwitchLoad(url, redirect)) {
+                chat.onRedirect(url);
                 return false;
             }
-            return !chat.isSwitchLoad(url);
+            return true;
         }
         if (LinkPolicy.isChatPage(url)) {
             // Another business's chat page, reached by a tap, opens outside like any other link.

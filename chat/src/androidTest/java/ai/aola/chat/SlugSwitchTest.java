@@ -8,6 +8,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
+import android.os.SystemClock;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.WebView;
@@ -15,7 +16,9 @@ import android.webkit.WebViewClient;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.filters.SdkSuppress;
+import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.After;
 import org.junit.Before;
@@ -168,6 +171,7 @@ public class SlugSwitchTest {
 
     @Test
     public void anotherChatWithoutARedirectDoesNotEndTheSwitchAndARepeatLoadRetries() {
+        final AtomicLong now = useFakeClock();
         sandbox.serve(SHOP_A, "<title>A</title>");
         sandbox.serve(SHOP_B, "<title>B</title>").hold(SHOP_B, 3_000);
         sandbox.serve(SHOP_C, "<title>C</title>");
@@ -184,10 +188,95 @@ public class SlugSwitchTest {
             assertTrue(view.webView().getVisibility() != View.VISIBLE);
             assertTrue(view.isSwitching());
         });
-        // The app asks for B again: the load is retried, and B arrives.
         sandbox.hold(SHOP_B, 0);
+        // Asked for again within 10 seconds, B is taken to be still on its way: nothing changes.
+        now.addAndGet(AolaChatView.STALE_SWITCH_MS - 1);
+        onMain(() -> view.load("shop-b"));
+        sleep(1_000);
+        assertEquals(1, sandbox.served(SHOP_B));
+        onMain(() -> assertTrue(view.isSwitching()));
+        // 10 seconds after the switch started, the app asks for B again: the load is retried.
+        now.addAndGet(1);
         onMain(() -> view.load("shop-b"));
         waitUntil("B shown", 10_000, () -> shows(SHOP_B, "B"));
+        assertEquals(2, sandbox.served(SHOP_B));
+    }
+
+    @Test
+    public void repeatLoadsOfTheChatOnItsWayDoNotRestartIt() {
+        // An app that calls load() from onResume, or from Compose's update, calls it again and
+        // again while the chat loads. The load must go on, and the chat must show.
+        sandbox.serve(SHOP_A, "<title>A</title>").hold(SHOP_A, 4_000);
+        onMain(() -> view.load("shop-a"));
+        long end = SystemClock.elapsedRealtime() + 15_000;
+        while (!onMain(() -> shows(SHOP_A, "A")) && SystemClock.elapsedRealtime() < end) {
+            onMain(() -> view.load("shop-a"));
+            sleep(100);
+        }
+        assertTrue("A never showed while load() was called every 100 ms", onMain(() -> shows(SHOP_A, "A")));
+        assertEquals("A's load was started again", 1, sandbox.served(SHOP_A));
+        // Once it shows, a repeat load() keeps the conversation as it is.
+        onMain(() -> view.load("shop-a"));
+        sleep(500);
+        assertEquals(1, sandbox.served(SHOP_A));
+        onMain(() -> assertTrue(shows(SHOP_A, "A")));
+    }
+
+    @Test
+    public void repeatLoadAfterAFailedLoadRetries() {
+        sandbox.fail(SHOP_A);
+        onMain(() -> view.load("shop-a"));
+        waitUntil("retry offered", 10_000, () -> view.isShowingRetry());
+        sandbox.serve(SHOP_A, "<title>A</title>");
+        onMain(() -> view.load("shop-a"));
+        waitUntil("A shown", 10_000, () -> shows(SHOP_A, "A"));
+        assertEquals(2, sandbox.served(SHOP_A));
+    }
+
+    @Test
+    public void twoSwitchesInOneTaskStillClearTheOldPageFirst() {
+        // While A's document is alive, its script changes the fragment every 50 ms, and WebView
+        // reports each change in onPageFinished with A's address.
+        sandbox.serve(SHOP_A, "<title>A</title><script>"
+                + "setInterval(function(){location.hash='a'+Date.now();},50);</script>");
+        sandbox.serve(SHOP_B, "<title>B</title>");
+        sandbox.serve(SHOP_C, "<title>C</title>").hold(SHOP_C, 3_000);
+        onMain(() -> view.load("shop-a"));
+        waitUntil("A shown", 10_000, () -> "A".equals(view.webView().getTitle())
+                && view.webView().getVisibility() == View.VISIBLE && !view.isSwitching());
+        waitUntil("A's script runs", 5_000, () -> finishedOn("shop-a", 0) >= 3);
+
+        onMain(() -> {
+            view.load("shop-b");
+            view.load("shop-c"); // in the same main-thread task, before anything has committed
+        });
+        waitUntil("C asked for", 10_000, () -> sandbox.served(SHOP_C) == 1);
+        final int mark = sandbox.finished().size();
+        sleep(2_000); // C is held: its load is still on its way
+        assertEquals("the old page's script still ran while C loaded: " + sandbox.finished().subList(mark,
+                sandbox.finished().size()), 0, finishedOn("shop-a", mark));
+        waitUntil("C shown", 10_000, () -> shows(SHOP_C, "C"));
+        assertEquals("B was asked for although C replaced it at once", 0, sandbox.served(SHOP_B));
+        assertEquals(0, finishedOn("shop-a", mark));
+    }
+
+    /** How many onPageFinished calls from index {@code from} on were for a page of {@code slug}. */
+    private int finishedOn(String slug, int from) {
+        List<String> all = sandbox.finished();
+        int n = 0;
+        for (int i = from; i < all.size(); i++) {
+            if (slug.equals(LinkPolicy.chatSlug(all.get(i).replaceFirst("#.*$", "")))) {
+                n++;
+            }
+        }
+        return n;
+    }
+
+    /** Makes the view time its switches by a clock the test moves; returns that clock's now. */
+    private AtomicLong useFakeClock() {
+        final AtomicLong now = new AtomicLong(SystemClock.elapsedRealtime());
+        onMain(() -> view.clock = now::get);
+        return now;
     }
 
     @Test
@@ -231,6 +320,17 @@ public class SlugSwitchTest {
                     Fakes.request("https://chat.aola.ai/c/shop-a?again=1", true, false)));
             assertTrue(c.shouldOverrideUrlLoading(view.webView(),
                     Fakes.request("https://chat.aola.ai/c/shop-c", true, false)));
+            // WebView doesn't ask about the library's own loads, so a navigation to B's exact
+            // address or to the empty page that it does ask about was started by a page: refused.
+            for (boolean tapped : new boolean[] {false, true}) {
+                assertTrue("a page's own navigation to B", c.shouldOverrideUrlLoading(view.webView(),
+                        Fakes.request(SHOP_B, true, tapped)));
+                assertTrue("a page's own navigation to the empty page", c.shouldOverrideUrlLoading(view.webView(),
+                        Fakes.request("about:blank", true, tapped)));
+            }
+            // A server redirect of B's load goes on, but only to a chat page.
+            assertTrue(c.shouldOverrideUrlLoading(view.webView(),
+                    Fakes.request("https://example.com/", true, false, true)));
             assertFalse(c.shouldOverrideUrlLoading(view.webView(),
                     Fakes.request("https://chat.aola.ai/c/shop-b-renamed", true, false, true)));
         });

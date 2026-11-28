@@ -87,11 +87,16 @@ final class CardMessage {
         return s.length() <= max ? s : null;
     }
 
+    /**
+     * True for an absolute https address with a host, no user info and a real port, written in
+     * printable ASCII only. That refuses spaces, control characters, backslashes, Unicode format
+     * characters (zero-width ones such as U+200B, direction overrides such as U+202E) and every
+     * other non-ASCII character: a real link carries those percent-encoded or as punycode.
+     */
     private static boolean isSafeUrl(String url) {
         for (int i = 0; i < url.length(); i++) {
             char c = url.charAt(i);
-            if (c <= 0x20 || c == 0x7f || c == '\\'
-                    || Character.isWhitespace(c) || Character.isSpaceChar(c)) {
+            if (c <= 0x20 || c >= 0x7f || c == '\\' || Character.getType(c) == Character.FORMAT) {
                 return false;
             }
         }

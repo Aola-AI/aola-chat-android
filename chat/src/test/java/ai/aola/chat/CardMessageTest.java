@@ -171,6 +171,38 @@ public class CardMessageTest {
     }
 
     @Test
+    public void invisibleAndNonAsciiCharactersInUrlsRejected() {
+        // Unicode format characters (zero-width, direction overrides, soft hyphen, BOM) can make a
+        // link look like another one, and no card link needs a character outside printable ASCII:
+        // a real link carries its non-ASCII parts percent-encoded or as punycode.
+        for (String u : new String[] {
+            "https://x.ge/a\\u200bb",         // zero-width space
+            "https://x.ge/a\\u200cb",         // zero-width non-joiner
+            "https://x.ge/a\\u200db",         // zero-width joiner
+            "https://x.ge/a\\u200eb",         // left-to-right mark
+            "https://x.ge/a\\u202eb",         // right-to-left override
+            "https://x.ge/a\\u2066b",         // left-to-right isolate
+            "https://x.ge/a\\u2060b",         // word joiner
+            "https://x.ge/a\\ufeffb",         // byte order mark
+            "https://x.ge/a\\u00adb",         // soft hyphen
+            "https://shop.ge\\u200b.evil.com/",
+            "https://x.ge/\\u10e4\\u10dd\\u10e2\\u10dd", // Georgian letters, not percent-encoded
+            "https://x.ge/caf\\u00e9",        // é
+            "https://\\u0430pple.com/",       // Cyrillic а in the host
+            "https://x.ge/\\ud83d\\ude00",    // an emoji (a surrogate pair)
+            "https://x.ge/a\\u0080b",         // C1 control
+            "https://x.ge/a\\u00ffb"
+        }) {
+            assertNull(u, CardMessage.parse(ok(u)));
+        }
+        // The same links written the way browsers send them still work.
+        assertNotNull(CardMessage.parse(ok("https://x.ge/%E1%83%A4%E1%83%9D%E1%83%A2%E1%83%9D")));
+        assertNotNull(CardMessage.parse(ok("https://x.ge/caf%C3%A9")));
+        assertNotNull(CardMessage.parse(ok("https://xn--80ak6aa92e.com/")));
+        assertNotNull(CardMessage.parse(ok("https://x.ge/a-b_c.d~e!$&'()*+,;=:@/?q=1&r=%20#f")));
+    }
+
+    @Test
     public void uppercaseSchemeAllowed() {
         assertNotNull(CardMessage.parse(ok("HTTPS://x.ge/")));
     }

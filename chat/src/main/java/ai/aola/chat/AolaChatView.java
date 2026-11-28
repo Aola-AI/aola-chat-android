@@ -45,9 +45,10 @@ import java.util.concurrent.atomic.AtomicInteger;
  * under the same conditions.
  *
  * <p>The view cannot always tell when another view of your own screen covers it: it notices views
- * with an opaque background drawn over it, but not, for example, a rounded or see-through sheet or
- * Compose content. While your own screen covers the chat, make the view {@link #INVISIBLE} or
- * {@link #GONE}, or {@link #destroy()} it.
+ * with an opaque background drawn over it, but not, for example, a rounded or see-through sheet,
+ * Compose content, or (before Android 10) a view that a layout with its own drawing order draws
+ * over it. While your own screen covers the chat, make the view {@link #INVISIBLE} or {@link
+ * #GONE}, or {@link #destroy()} it.
  *
  * <p>Call its methods on the main thread.
  */
@@ -55,18 +56,27 @@ public class AolaChatView extends FrameLayout {
     static final String BRIDGE_NAME = "AolaAndroid";
     /** Bridge messages allowed to wait for the main thread at once; more are dropped. */
     private static final int MAX_WAITING_MESSAGES = 16;
-    /** The smallest chat, in dp each way, that may act: below it the visitor can't read it. */
-    private static final int MIN_ACTIVE_DP = 100;
+    /**
+     * The narrowest and the lowest chat, in dp, that may act: below them the visitor can't read
+     * it. The height floor is low enough for a phone held sideways with the keyboard open.
+     */
+    private static final int MIN_ACTIVE_WIDTH_DP = 100;
+    private static final int MIN_ACTIVE_HEIGHT_DP = 48;
     /** Below this alpha (of the view and its parents together) the chat counts as faded out. */
     private static final float MIN_ACTIVE_ALPHA = 0.5f;
+    /** A switch still on its way after this long may be started again by a repeat load(). */
+    static final long STALE_SWITCH_MS = 10_000;
     private static final String BLANK = "about:blank";
-
-    private final ActionGate gate = new ActionGate(new ActionGate.Clock() {
+    private static final ActionGate.Clock SYSTEM_CLOCK = new ActionGate.Clock() {
         @Override
         public long now() {
             return SystemClock.elapsedRealtime();
         }
-    });
+    };
+
+    private final ActionGate gate = new ActionGate(SYSTEM_CLOCK);
+    /** Times how long a switch has been on its way. Tests replace it. */
+    ActionGate.Clock clock = SYSTEM_CLOCK;
     private final AtomicInteger waitingMessages = new AtomicInteger();
     /**
      * Changes whenever a chat is asked for, a new chat page has drawn, or a new WebView is shown.
@@ -82,7 +92,18 @@ public class AolaChatView extends FrameLayout {
      * is hidden, nothing can act, and the main frame may only make the switch's own loads.
      */
     private boolean switching;
-    /** During a switch: the page shown before is being replaced by an empty one. */
+    /** When the switch on its way started, by {@link #clock}. */
+    private long switchStarted;
+    /**
+     * The WebView holds no page of a chat: it is new, or the empty page the library loaded over the
+     * last one has committed. Set from the library's own steps only, never from what the WebView
+     * reports as its address, which the page can change and which shows a load not yet committed.
+     */
+    private boolean blank;
+    /**
+     * The library has asked for the empty page over the page shown before, and it has not
+     * committed yet: until it has, that page's script may still run.
+     */
     private boolean clearing;
     /** During a switch: a new document of an accepted chat has started in the main frame. */
     private boolean newPageStarted;
@@ -120,7 +141,8 @@ public class AolaChatView extends FrameLayout {
 
     /**
      * Shows the chat with this slug. Calling it again with another slug switches to that chat;
-     * calling it with the same slug keeps the conversation as it is.
+     * calling it with the same slug keeps the conversation as it is, and lets a chat still on its
+     * way keep loading (it starts it again only after a failed load, or after 10 seconds).
      *
      * @param slug the chat's address name, as in {@code https://chat.aola.ai/c/<slug>}. An
      *     invalid slug stops the chat and shows nothing.
@@ -146,12 +168,19 @@ public class AolaChatView extends FrameLayout {
             stopAndHide();
             return;
         }
-        if (next.equals(address) && !switching && !isShowingRetry()) {
-            return; // already showing this chat
+        if (next.equals(address) && !isShowingRetry() && !isStaleSwitch()) {
+            // Already showing this chat, or it is on its way: starting its load again would only
+            // cancel it (an app calling load() from onResume or Compose's update would never see it).
+            return;
         }
-        // A chat still on its way is asked for again: something may have cancelled its load.
+        // Another chat, a failed load, or a switch on its way so long that something may have
+        // cancelled its load.
         address = next;
         showChat();
+    }
+
+    private boolean isStaleSwitch() {
+        return switching && clock.now() - switchStarted >= STALE_SWITCH_MS;
     }
 
     private void stopAndHide() {
@@ -161,8 +190,8 @@ public class AolaChatView extends FrameLayout {
         retry.setVisibility(GONE);
         if (webView != null) {
             webView.stopLoading();
-            if (webView.getUrl() != null) {
-                webView.loadUrl("about:blank");
+            if (!blank) {
+                clear();
             }
             webView.setVisibility(INVISIBLE);
         }
@@ -170,11 +199,12 @@ public class AolaChatView extends FrameLayout {
 
     /**
      * Starts a switch to {@link #address}. The WebView stays hidden until the chat's own page has
-     * drawn, so no taps reach the page shown before and nothing can act. If a page is showing (the
-     * previous business's chat, perhaps), it is first replaced by an empty page, so none of its
-     * script is left to cancel the chat's load or to pass for the chat. The back list is emptied
-     * before and after, so no page can go back to the old one, and messages sent before the chat
-     * has drawn are dropped.
+     * drawn, so no taps reach the page shown before and nothing can act. Unless the WebView holds
+     * no page (see {@link #blank}), the page there (the previous business's chat, perhaps) is first
+     * replaced by an empty page, and the chat is asked for only once that has committed, so none of
+     * its script is left to cancel the chat's load or to pass for the chat. The back list is
+     * emptied before and after, so no page can go back to the old one, and messages sent before
+     * the chat has drawn are dropped.
      */
     private void showChat() {
         page++;
@@ -185,28 +215,33 @@ public class AolaChatView extends FrameLayout {
         retry.setVisibility(GONE);
         forgetSwitch();
         switching = true;
+        switchStarted = clock.now();
         accepted.add(LinkPolicy.chatSlug(address));
         webView.setVisibility(INVISIBLE);
         webView.clearHistory();
-        String current = webView.getUrl();
-        if (current == null || BLANK.equals(current)) {
-            requestChat(); // nothing is showing
+        if (blank) {
+            requestChat();
         } else {
-            clearing = true;
-            webView.loadUrl(BLANK);
+            clear(); // also when a clear is on its way: the chat waits for it either way
         }
     }
 
-    /** The page shown before is gone (or there was none): ask for the chat. */
+    /** Replaces whatever the WebView holds by an empty page; {@link #onPageFinished} goes on. */
+    private void clear() {
+        clearing = true;
+        webView.loadUrl(BLANK);
+    }
+
+    /** The WebView holds no page (or only the empty one): ask for the chat. */
     private void requestChat() {
-        clearing = false;
+        blank = false; // from now on a page of the chat may commit at any time
         webView.clearHistory();
         webView.loadUrl(address);
     }
 
+    /** Ends the switch. What the WebView holds ({@link #blank}, {@link #clearing}) stays as it is. */
     private void forgetSwitch() {
         switching = false;
-        clearing = false;
         newPageStarted = false;
         accepted.clear();
     }
@@ -218,10 +253,18 @@ public class AolaChatView extends FrameLayout {
         }
     }
 
-    /** The main frame finished loading {@code url}. This also comes for same-page changes. */
+    /**
+     * The main frame finished loading {@code url}. This also comes for same-page changes, but no
+     * page can change its own address to {@code about:blank}, so for that address it means the
+     * empty page the library asked for has committed and the page before it is gone.
+     */
     void onPageFinished(WebView view, String url) {
-        if (switching && clearing && view == webView && BLANK.equals(url)) {
-            requestChat();
+        if (clearing && view == webView && BLANK.equals(url)) {
+            clearing = false;
+            blank = true;
+            if (switching) {
+                requestChat();
+            }
         }
     }
 
@@ -246,26 +289,28 @@ public class AolaChatView extends FrameLayout {
 
     /**
      * During a switch, the server answered the chat with a redirect to {@code url} (a chat whose
-     * slug changed): a page there may end the switch too. Returns false when it is not allowed,
-     * because the page shown before is still being replaced.
+     * slug changed): a page there may end the switch too. Call it only for a navigation {@link
+     * #isSwitchLoad} allows.
      */
-    boolean onRedirect(String url) {
-        String slug = LinkPolicy.chatSlug(url);
-        if (!switching || clearing || slug == null) {
-            return false;
-        }
-        accepted.add(slug);
-        return true;
+    void onRedirect(String url) {
+        accepted.add(LinkPolicy.chatSlug(url));
+    }
+
+    /**
+     * While a switch is on its way, the main frame may make only the library's own loads (the
+     * empty page, then the requested chat) and a server redirect of the chat's load. WebView never
+     * asks the client about loads the library starts itself, so of the navigations it asks about,
+     * this is true only for that redirect: a main-frame redirect to a chat page, once the page
+     * before is gone. Every other navigation must be refused, even one to the requested chat's own
+     * address or to the empty page, since the old page could start those itself.
+     */
+    boolean isSwitchLoad(String url, boolean redirect) {
+        return switching && !clearing && redirect && LinkPolicy.isChatPage(url);
     }
 
     /** True from the moment a chat is asked for until its own page has drawn. */
     boolean isSwitching() {
         return switching;
-    }
-
-    /** True for the loads a switch makes itself: the empty page, then the requested chat. */
-    boolean isSwitchLoad(String url) {
-        return BLANK.equals(url) || (url != null && url.equals(address));
     }
 
     private boolean isAccepted(String url) {
@@ -307,6 +352,7 @@ public class AolaChatView extends FrameLayout {
         page++;
         forgetSwitch();
         webView = null;
+        clearing = false;
         removeView(gone);
         gone.destroy();
         if (attachNewWebView()) {
@@ -340,6 +386,8 @@ public class AolaChatView extends FrameLayout {
             return false;
         }
         webView = w;
+        blank = true;
+        clearing = false;
         addView(w, 0, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         return true;
     }
@@ -422,45 +470,50 @@ public class AolaChatView extends FrameLayout {
     }
 
     /**
-     * True when {@code w} is at least {@link #MIN_ACTIVE_DP} each way and at least half of its area
-     * is inside the window, not clipped away by a parent (scrolled out, off to the side), and not
-     * under an opaque view drawn above it.
+     * True when {@code w} is at least {@link #MIN_ACTIVE_WIDTH_DP} wide and {@link
+     * #MIN_ACTIVE_HEIGHT_DP} high, and at least half of its area is inside the window, not clipped
+     * away by a parent (scrolled out, off to the side), and not under an opaque view drawn above
+     * it.
      */
     private static boolean mostlyInSight(WebView w) {
         int width = w.getWidth();
         int height = w.getHeight();
-        float min = MIN_ACTIVE_DP * w.getResources().getDisplayMetrics().density;
-        if (width < min || height < min) {
+        float density = w.getResources().getDisplayMetrics().density;
+        if (width < MIN_ACTIVE_WIDTH_DP * density || height < MIN_ACTIVE_HEIGHT_DP * density) {
             return false;
         }
-        Rect r = new Rect();
-        if (!w.getGlobalVisibleRect(r)) {
+        Rect chat = new Rect();
+        if (!w.getGlobalVisibleRect(chat)) {
             return false;
         }
-        Region seen = new Region(r);
-        removeOpaqueCovers(w, seen, r);
-        return 2 * area(seen, r) >= (long) width * height;
+        Region seen = new Region(chat);
+        Rect scratch = new Rect();
+        removeOpaqueCovers(w, seen, chat, scratch);
+        return 2 * area(seen, scratch) >= (long) width * height;
     }
 
     /**
      * Takes out of {@code seen} what views drawn above {@code view} in the same window hide: the
-     * later siblings of the view and of each of its parents (or earlier ones raised above it), and
-     * their children. A view hides what is under it when it is shown, not faded below one half and
-     * opaque (an opaque background, or a view that draws itself opaque). Rounded, see-through and
-     * custom-drawn covers are not detected; the class documentation tells apps what to do.
+     * siblings of the view and of each of its parents that their parent draws after it (later in
+     * its drawing order, or raised above it), and their children. A view hides what is under it
+     * when it is shown, not faded below one half and opaque (an opaque background, or a view that
+     * draws itself opaque). Rounded, see-through and custom-drawn covers are not detected; the
+     * class documentation tells apps what to do.
      */
-    private static void removeOpaqueCovers(View view, Region seen, Rect scratch) {
+    private static void removeOpaqueCovers(View view, Region seen, Rect chat, Rect scratch) {
         View child = view;
         ViewParent parent = view.getParent();
         while (parent instanceof ViewGroup && !seen.isEmpty()) {
             ViewGroup group = (ViewGroup) parent;
+            int count = group.getChildCount();
+            int[] drawn = drawingPositions(group, count);
             int index = group.indexOfChild(child);
             float z = child.getZ();
-            for (int i = 0; i < group.getChildCount(); i++) {
+            for (int i = 0; i < count && index >= 0; i++) {
                 View sibling = group.getChildAt(i);
                 float siblingZ = sibling.getZ();
-                if (sibling != child && (siblingZ > z || (siblingZ == z && i > index))) {
-                    removeCovers(sibling, 1f, seen, scratch);
+                if (sibling != child && (siblingZ > z || (siblingZ == z && drawn[i] > drawn[index]))) {
+                    removeCovers(sibling, 1f, seen, chat, scratch);
                 }
             }
             child = group;
@@ -468,7 +521,39 @@ public class AolaChatView extends FrameLayout {
         }
     }
 
-    private static void removeCovers(View v, float alphaAbove, Region seen, Rect scratch) {
+    /**
+     * For each child of {@code group}, by index, its place in the order the group draws its
+     * children (Android then draws a child raised higher, by Z, after the others). That is the
+     * child's index, unless the group sets its own order: Android tells that from Android 10 on,
+     * through {@link ViewGroup#getChildDrawingOrder(int)}. On older versions, or when the group
+     * gives no proper order, the index is used.
+     */
+    private static int[] drawingPositions(ViewGroup group, int count) {
+        int[] byIndex = new int[count];
+        for (int i = 0; i < count; i++) {
+            byIndex[i] = i;
+        }
+        if (Build.VERSION.SDK_INT < 29 || count < 2) {
+            return byIndex;
+        }
+        int[] custom = new int[count];
+        boolean[] placed = new boolean[count];
+        try {
+            for (int position = 0; position < count; position++) {
+                int index = group.getChildDrawingOrder(position);
+                if (index < 0 || index >= count || placed[index]) {
+                    return byIndex; // not an order of these children
+                }
+                placed[index] = true;
+                custom[index] = position;
+            }
+        } catch (RuntimeException e) {
+            return byIndex; // a group that only answers while its own order is on
+        }
+        return custom;
+    }
+
+    private static void removeCovers(View v, float alphaAbove, Region seen, Rect chat, Rect scratch) {
         if (v.getVisibility() != VISIBLE || seen.isEmpty()) {
             return;
         }
@@ -476,10 +561,14 @@ public class AolaChatView extends FrameLayout {
         if (alpha < MIN_ACTIVE_ALPHA) {
             return; // the chat shows through it
         }
+        boolean onScreen = v.getGlobalVisibleRect(scratch);
+        if (drawsInsideItsBounds(v) && (!onScreen || !Rect.intersects(scratch, chat))) {
+            return; // nothing of it, or of its children, is drawn over the chat
+        }
         Drawable background = v.getBackground();
         boolean opaque = v.isOpaque() || (background != null && background.getOpacity() == PixelFormat.OPAQUE);
         if (opaque) {
-            if (v.getGlobalVisibleRect(scratch)) {
+            if (onScreen) {
                 seen.op(scratch, Region.Op.DIFFERENCE);
             }
             return;
@@ -487,9 +576,20 @@ public class AolaChatView extends FrameLayout {
         if (v instanceof ViewGroup) {
             ViewGroup g = (ViewGroup) v;
             for (int i = 0; i < g.getChildCount(); i++) {
-                removeCovers(g.getChildAt(i), alpha, seen, scratch);
+                removeCovers(g.getChildAt(i), alpha, seen, chat, scratch);
             }
         }
+    }
+
+    /**
+     * True when no cover can come from {@code v} outside its on-screen rect: it has no children
+     * (the check uses its rect alone), or its parent clips it to its bounds ({@code clipChildren},
+     * on by default), and with it all its children. A parent with {@code clipChildren} off lets
+     * the children of its children draw anywhere.
+     */
+    private static boolean drawsInsideItsBounds(View v) {
+        ViewParent parent = v.getParent();
+        return !(v instanceof ViewGroup) || (parent instanceof ViewGroup && ((ViewGroup) parent).getClipChildren());
     }
 
     private static long area(Region region, Rect scratch) {

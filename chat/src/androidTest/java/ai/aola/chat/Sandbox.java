@@ -9,8 +9,10 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.Charset;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -26,6 +28,7 @@ final class Sandbox extends ForwardingClient {
     private final Set<String> failing = new HashSet<>();
     private final Map<String, Integer> served = new HashMap<>();
     private final Map<String, Long> held = new HashMap<>();
+    private final List<String> finished = new ArrayList<>();
 
     private Sandbox(WebViewClient library) {
         super(library);
@@ -61,6 +64,19 @@ final class Sandbox extends ForwardingClient {
     synchronized int served(String address) {
         Integer n = served.get(key(address));
         return n == null ? 0 : n;
+    }
+
+    /** Every address the WebView reported in onPageFinished, in order (same-page changes too). */
+    synchronized List<String> finished() {
+        return new ArrayList<>(finished);
+    }
+
+    @Override
+    public void onPageFinished(WebView view, String url) {
+        synchronized (this) {
+            finished.add(url);
+        }
+        super.onPageFinished(view, url);
     }
 
     private static String key(String address) {

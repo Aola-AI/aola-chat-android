@@ -9,7 +9,7 @@ import java.util.Map;
  * <p>The WebView asks {@code shouldOverrideUrlLoading} only about some navigations: never about
  * an {@code https} page loading in a sub-frame, and never about a form POST. Every network request
  * does pass {@code shouldInterceptRequest}, so this check runs there: a request that loads a
- * document (the main frame, or a sub-frame that asks for HTML) is refused unless it is the chat
+ * document (the main frame, or a sub-frame that asks for HTML or sends "Upgrade-Insecure-Requests") is refused unless it is the chat
  * page. Scripts, styles, pictures and API calls of the chat page are left alone. Pure Java so the
  * JVM tests can run it.
  */
@@ -31,17 +31,25 @@ final class RequestGuard {
         return !LinkPolicy.isChatPage(url);
     }
 
-    /** Document loads ask for HTML first; scripts, styles, pictures and API calls do not. */
+    /**
+     * Document loads say so: they ask for HTML first, or carry "Upgrade-Insecure-Requests".
+     * Scripts, styles, pictures and API calls do neither.
+     */
     private static boolean asksForHtml(Map<String, String> headers) {
         if (headers == null) {
             return false;
         }
+        boolean document = false;
         for (Map.Entry<String, String> e : headers.entrySet()) {
-            if ("accept".equalsIgnoreCase(e.getKey()) && e.getValue() != null) {
-                return e.getValue().trim().toLowerCase(Locale.ROOT).startsWith("text/html");
+            String name = e.getKey();
+            if ("upgrade-insecure-requests".equalsIgnoreCase(name)) {
+                document = true;
+            } else if ("accept".equalsIgnoreCase(name) && e.getValue() != null
+                    && e.getValue().trim().toLowerCase(Locale.ROOT).startsWith("text/html")) {
+                document = true;
             }
         }
-        return false;
+        return document;
     }
 
     /** The lower-case scheme, or null when the text has none. */

@@ -112,4 +112,26 @@ public class RequestGuardTest {
         // java.net.URI refuses some characters browsers accept; a picture must still load.
         assertFalse(RequestGuard.blocks("https://cdn.example.com/a.png?x=[1]", false, headers("Accept", "image/*")));
     }
+
+    @Test
+    public void upgradeInsecureRequestsMarksADocumentEvenWithoutHtmlAccept() {
+        // A sub-frame document request whose Accept does not start with text/html (a different
+        // order or a bare */*) is still a document when the browser says "Upgrade-Insecure-Requests".
+        String[] accepts = {"*/*", "application/xhtml+xml,text/html", "image/avif,text/html"};
+        for (String accept : accepts) {
+            Map<String, String> h = headers("Accept", accept, "Upgrade-Insecure-Requests", "1");
+            assertTrue(accept, RequestGuard.blocks("https://evil.com/frame", false, h));
+            assertFalse(accept, RequestGuard.blocks("https://chat.aola.ai/c/test-shop", false, h));
+        }
+        assertTrue(RequestGuard.blocks("https://evil.com/frame", false, headers("upgrade-insecure-requests", "1")));
+        assertTrue(RequestGuard.blocks("https://evil.com/frame", false, headers("UPGRADE-INSECURE-REQUESTS", "")));
+    }
+
+    @Test
+    public void htmlAcceptAloneMarksADocument() {
+        assertTrue(RequestGuard.blocks("https://evil.com/frame", false, headers("Accept", "text/html")));
+        // Without either signal it stays a resource of the page.
+        assertFalse(RequestGuard.blocks("https://evil.com/x", false, headers("Accept", "*/*")));
+        assertFalse(RequestGuard.blocks("https://evil.com/x", false, headers("Accept", "application/xhtml+xml,text/html")));
+    }
 }

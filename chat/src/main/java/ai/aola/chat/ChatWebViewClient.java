@@ -16,7 +16,8 @@ import java.util.Collections;
 
 /**
  * Keeps the chat view on the chat page. Every navigation in any frame is refused unless it is the
- * chat page; a link the visitor tapped in the main frame may open outside the app instead.
+ * chat page; a main-frame navigation that follows recent user activation (Android's gesture
+ * flag) may open outside the app instead, bounded by the one-second gate.
  */
 final class ChatWebViewClient extends WebViewClient {
     private final WeakReference<AolaChatView> owner;
@@ -30,20 +31,13 @@ final class ChatWebViewClient extends WebViewClient {
         return refuse(request.getUrl().toString(), request.isForMainFrame(), request.hasGesture());
     }
 
-    /** API 21 to 23, which do not say which frame asked or whether the visitor tapped. */
-    @Override
-    @SuppressWarnings("deprecation")
-    public boolean shouldOverrideUrlLoading(WebView view, String url) {
-        return refuse(url, true, true);
-    }
-
     /** True when the navigation must not happen in the WebView. */
-    private boolean refuse(String url, boolean mainFrame, boolean tapped) {
+    private boolean refuse(String url, boolean mainFrame, boolean activated) {
         if (LinkPolicy.isChatPage(url)) {
             return false;
         }
         AolaChatView chat = owner.get();
-        if (chat != null && mainFrame && tapped) {
+        if (chat != null && mainFrame && activated) {
             chat.openLinkOutside(url);
         }
         return true;
@@ -68,13 +62,6 @@ final class ChatWebViewClient extends WebViewClient {
         if (request.isForMainFrame()) {
             showRetry();
         }
-    }
-
-    /** API 21 and 22, where this is called only for the main frame. */
-    @Override
-    @SuppressWarnings("deprecation")
-    public void onReceivedError(WebView view, int errorCode, String description, String failingUrl) {
-        showRetry();
     }
 
     /** A certificate problem never lets the load go on. */

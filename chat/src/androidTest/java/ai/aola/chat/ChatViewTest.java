@@ -157,7 +157,6 @@ public class ChatViewTest {
         }) {
             onMain(() -> {
                 assertTrue(bad, c.shouldOverrideUrlLoading(w, Fakes.request(bad, true, true)));
-                assertTrue(bad, c.shouldOverrideUrlLoading(w, bad));
             });
         }
         assertTrue(started.all().toString(), started.all().isEmpty());
@@ -167,7 +166,7 @@ public class ChatViewTest {
         assertEquals(Collections.singletonList("mailto:hi@example.com"), started.views());
         started.clear();
 
-        // A sub-frame never opens anything; a link nobody tapped neither.
+        // A sub-frame never opens anything; a navigation without recent user activation neither.
         sleepPastThrottle();
         onMain(() -> {
             assertTrue(c.shouldOverrideUrlLoading(w, Fakes.request("https://evil.com", false, true)));
@@ -175,8 +174,9 @@ public class ChatViewTest {
         });
         assertTrue(started.all().isEmpty());
 
-        // The API 21-23 callback follows the same rules.
-        onMain(() -> assertTrue(c.shouldOverrideUrlLoading(w, "tel:+995555000000")));
+        // A tel: link after recent user activation opens the phone app.
+        sleepPastThrottle();
+        onMain(() -> assertTrue(c.shouldOverrideUrlLoading(w, Fakes.request("tel:+995555000000", true, true))));
         assertEquals(Collections.singletonList("tel:+995555000000"), started.views());
     }
 

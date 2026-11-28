@@ -2,6 +2,7 @@ package ai.aola.chat;
 
 import static ai.aola.chat.TestSupport.VALID_CARD;
 import static ai.aola.chat.TestSupport.onMain;
+import static ai.aola.chat.TestSupport.sleep;
 import static ai.aola.chat.TestSupport.waitUntil;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -151,6 +152,21 @@ public class RendererTest {
             view.deliver(VALID_CARD);
             assertNull(view.webView());
         });
+        assertEquals(0, listener.count());
+    }
+
+    @Test
+    public void publicDestroyStopsListenerCallsAndIsSafeTwice() {
+        loadChatOffline("<p>chat</p>");
+        onMain(() -> view.destroy());
+        onMain(() -> {
+            view.deliver(VALID_CARD);
+            view.destroy(); // a second call changes nothing and does not crash
+            view.load("test-shop"); // ignored
+            view.deliver(VALID_CARD);
+            assertNull(view.webView());
+        });
+        sleep(300);
         assertEquals(0, listener.count());
     }
 }

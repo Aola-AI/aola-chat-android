@@ -180,8 +180,12 @@ public class AolaChatView extends FrameLayout {
         offerRetry();
     }
 
-    /** Frees the WebView for good. Used by {@link AolaChatActivity} when it is destroyed. */
-    void destroy() {
+    /**
+     * Frees the WebView for good. Call it from your screen's {@code onDestroy} when you embed the
+     * view yourself ({@link AolaChatActivity} does it for you). After it, the view shows nothing,
+     * ignores {@link #load(String)} and never calls your card listener. It is safe to call twice.
+     */
+    public void destroy() {
         destroyed = true;
         address = null;
         page++;
@@ -249,7 +253,11 @@ public class AolaChatView extends FrameLayout {
                 && hasWindowFocus();
     }
 
-    /** A link the visitor tapped in the main frame leads away from the chat page. */
+    /**
+     * A main-frame navigation away from the chat page that follows recent user activation
+     * (Android's gesture flag). The flag can stay set for a short while after a tap, so the
+     * one-second gate bounds how often this can open anything.
+     */
     void openLinkOutside(String url) {
         // Checked before the gate, so a refused link never uses up the one-second window.
         if (LinkPolicy.canOpenOutside(url) && gate.tryAcquire(canAct())) {

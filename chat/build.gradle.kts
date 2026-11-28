@@ -28,4 +28,6 @@ android {
 
 dependencies {
     testImplementation(libs.junit)
+    // Test-only: on the JVM the Android stubs of org.json do nothing. Not shipped.
+    testImplementation(libs.orgJson)
 }

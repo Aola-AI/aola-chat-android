@@ -44,13 +44,23 @@ public class SignOutTest {
     private static final String SET_ITEM = "localStorage.setItem('aola.signout-test','1')";
     private static final String GET_ITEM = "localStorage.getItem('aola.signout-test')";
     private static final String OTHER_ORIGIN = "https://example.com/";
-    /** An IndexedDB database: storage that {@code WebStorage.deleteOrigin} removes and {@code localStorage.clear()} does not. */
+    /**
+     * An IndexedDB database: storage that {@code WebStorage.deleteOrigin} removes and {@code
+     * localStorage.clear()} does not. The scripts are ES5 for old WebViews ({@code
+     * indexedDB.databases()} needs Chrome 71).
+     */
     private static final String MAKE_DB = "var r=indexedDB.open('aola-signout-test');"
             + "r.onupgradeneeded=function(){r.result.createObjectStore('s')};"
             + "r.onsuccess=function(){r.result.close();done('made')};r.onerror=function(){done('error')}";
-    private static final String COUNT_DB = "indexedDB.databases().then(function(d){"
-            + "done(d.filter(function(x){return x.name==='aola-signout-test'}).length)},"
-            + "function(){done('error')})";
+    /**
+     * "1" if the database is there, "0" if not: opening one that is not there creates it (an
+     * upgrade), so that one is deleted again before the answer.
+     */
+    private static final String COUNT_DB = "var made=false,r=indexedDB.open('aola-signout-test');"
+            + "r.onupgradeneeded=function(){made=true};r.onerror=function(){done('error')};"
+            + "r.onsuccess=function(){r.result.close();if(!made){done('1');return}"
+            + "var d=indexedDB.deleteDatabase('aola-signout-test');d.onsuccess=function(){done('0')};"
+            + "d.onerror=d.onblocked=function(){done('0, but the empty database stayed')}}";
     private static final String DELETE_DB = "var r=indexedDB.deleteDatabase('aola-signout-test');"
             + "r.onsuccess=r.onerror=r.onblocked=function(){done('deleted')}";
 
@@ -225,7 +235,7 @@ public class SignOutTest {
 
     /**
      * Like {@link #inPageOf}, for a script that ends later: it calls {@code done(value)}, and this
-     * returns the value as a string.
+     * returns the value as a string. An uncaught error ends it at once, as {@code "uncaught: <message>"}.
      */
     private static String asyncInPageOf(String origin, String script) {
         AtomicReference<String> result = new AtomicReference<>();
@@ -243,7 +253,8 @@ public class SignOutTest {
                 }
             });
             web.set(w);
-            String page = "<script>(function(done){" + script + "})(function(v){document.title='done:'+v})</script>";
+            String page = "<script>function done(v){document.title='done:'+v}"
+                    + "window.onerror=function(m){done('uncaught: '+m)};(function(){" + script + "})()</script>";
             w.loadDataWithBaseURL(origin, page, "text/html", "utf-8", null);
         });
         try {
@@ -256,9 +267,9 @@ public class SignOutTest {
 
     @Test
     public void signOutDeletesTheChatOriginsOtherStorageAndKeepsOtherSites() {
-        assertEquals("made", asyncInPageOf(CHAT_ORIGIN, MAKE_DB));
-        assertEquals("made", asyncInPageOf(OTHER_ORIGIN, MAKE_DB));
         try {
+            assertEquals("made", asyncInPageOf(CHAT_ORIGIN, MAKE_DB));
+            assertEquals("made", asyncInPageOf(OTHER_ORIGIN, MAKE_DB));
             assertEquals("the chat origin's database is there", "1", asyncInPageOf(CHAT_ORIGIN, COUNT_DB));
             onMain(() -> AolaChat.signOut(ApplicationProvider.getApplicationContext()));
             waitUntil("sign-out done", 10_000, () -> !AolaChat.isSigningOut());

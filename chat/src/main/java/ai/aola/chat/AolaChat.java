@@ -85,4 +85,38 @@ public final class AolaChat {
         }
         return null;
     }
+
+    /** Options for opening a chat. Create one, set what you need, and pass it on. */
+    public static final class Options {
+        String ref;
+        String userToken;
+
+        /** Creates empty options: the default ref and no signed-in customer. */
+        public Options() {}
+
+        /**
+         * Tells the business where the visitor came from.
+         *
+         * @param ref a short label, 1 to 40 characters from {@code a-z}, {@code 0-9}, {@code _}
+         *     and {@code -}; null or invalid means {@code "android"}
+         * @return these options
+         */
+        public Options ref(String ref) {
+            this.ref = ref;
+            return this;
+        }
+
+        /**
+         * Opens the chat for a signed-in customer. Pass the JWT your server signed for this
+         * customer, fresh for each open. The library never logs it. A value that is not
+         * JWT-shaped, or is longer than 4096 characters, is ignored and the chat opens as a guest.
+         *
+         * @param userToken the customer's JWT, or null for a guest
+         * @return these options
+         */
+        public Options userToken(String userToken) {
+            this.userToken = userToken;
+            return this;
+        }
+    }
 }

@@ -3,6 +3,7 @@ package ai.aola.chat;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
@@ -47,5 +48,54 @@ public class ChatAddressTest {
         }) {
             assertNull(String.valueOf(s), ChatAddress.build(s, null, null));
         }
+    }
+
+    @Test
+    public void tokenGoesInTheFragmentUnchanged() {
+        assertEquals(
+                "https://chat.aola.ai/c/my-shop?app=1&ref=android&lang=ka#id=aB3-_x.yZ9_-q.s-_0",
+                ChatAddress.build("my-shop", null, "ka", "aB3-_x.yZ9_-q.s-_0"));
+    }
+
+    @Test
+    public void noOrEmptyTokenGivesThe100Address() {
+        assertEquals(ChatAddress.build("my-shop", null, "ka"), ChatAddress.build("my-shop", null, "ka", null));
+        assertEquals(ChatAddress.build("my-shop", null, "ka"), ChatAddress.build("my-shop", null, "ka", ""));
+    }
+
+    @Test
+    public void longestTokenKeptOneMoreDropped() {
+        String longest = new String(new char[4092]).replace('\0', 'a') + ".b.c"; // 4096
+        assertTrue(ChatAddress.build("my-shop", null, null, longest).endsWith("#id=" + longest));
+        assertEquals(
+                ChatAddress.build("my-shop", null, null),
+                ChatAddress.build("my-shop", null, null, "a" + longest));
+    }
+
+    @Test
+    public void malformedTokenDropped() {
+        for (String t : new String[] {"a.b", "a.b.c.d", "a..c", ".b.c", "a.b.", "a b.c.d", "a#b.c.d",
+                "a&x=1.b.c", "a%41.b.c", "a+b.c.d", "a/b.c.d", "a=.b.c", "\u00e4.b.c", "a.b.c\n"}) {
+            assertEquals(
+                    "case of " + t.length() + " chars",
+                    ChatAddress.build("my-shop", null, null),
+                    ChatAddress.build("my-shop", null, null, t));
+        }
+    }
+
+    @Test
+    public void invalidSlugGivesNullEvenWithAToken() {
+        assertNull(ChatAddress.build("Bad!", null, null, "aaaa.bbbb.cccc"));
+    }
+
+    @Test
+    public void withoutUserTokenCutsOnlyTheFragment() {
+        assertEquals(
+                ChatAddress.build("my-shop", "x", "ka"),
+                ChatAddress.withoutUserToken(ChatAddress.build("my-shop", "x", "ka", "aaaa.bbbb.cccc")));
+        assertEquals(
+                ChatAddress.build("my-shop", "x", "ka"),
+                ChatAddress.withoutUserToken(ChatAddress.build("my-shop", "x", "ka")));
+        assertNull(ChatAddress.withoutUserToken(null));
     }
 }

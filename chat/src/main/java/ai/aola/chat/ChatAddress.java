@@ -7,10 +7,15 @@ import java.util.regex.Pattern;
 final class ChatAddress {
     static final String HOST = "chat.aola.ai";
     static final String DEFAULT_REF = "android";
+    /** The longest accepted userToken, in characters (the token is ASCII, so also in bytes). */
+    static final int MAX_TOKEN_LENGTH = 4096;
 
     private static final Pattern SLUG = Pattern.compile("[a-z0-9][a-z0-9-]{1,38}[a-z0-9]");
     private static final Pattern REF = Pattern.compile("[a-z0-9_-]{1,40}");
     private static final Pattern LANGUAGE = Pattern.compile("[a-z]{2}");
+
+    private static final Pattern TOKEN =
+            Pattern.compile("[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+");
 
     private ChatAddress() {}
 
@@ -22,6 +27,16 @@ final class ChatAddress {
      * and {@code yi}, as the iOS library sends them.
      */
     static String build(String slug, String ref, String language) {
+        return build(slug, ref, language, null);
+    }
+
+    /**
+     * Like {@link #build(String, String, String)}, and appends {@code #id=<userToken>} when the
+     * token is JWT-shaped (three dot-separated parts of {@code A-Z a-z 0-9 _ -}) and at most
+     * {@link #MAX_TOKEN_LENGTH} characters. Any other token, and null or empty, leaves the address
+     * without a fragment, so the chat opens as a guest.
+     */
+    static String build(String slug, String ref, String language, String userToken) {
         if (slug == null || !SLUG.matcher(slug).matches()) {
             return null;
         }
@@ -38,7 +53,21 @@ final class ChatAddress {
                 address.append("&lang=").append(lang);
             }
         }
+        if (userToken != null
+                && userToken.length() <= MAX_TOKEN_LENGTH
+                && TOKEN.matcher(userToken).matches()) {
+            address.append("#id=").append(userToken);
+        }
         return address.toString();
+    }
+
+    /** The address cut at the first {@code #}, so without the token; null for null. */
+    static String withoutUserToken(String address) {
+        if (address == null) {
+            return null;
+        }
+        int hash = address.indexOf('#');
+        return hash < 0 ? address : address.substring(0, hash);
     }
 
     private static String currentCode(String language) {

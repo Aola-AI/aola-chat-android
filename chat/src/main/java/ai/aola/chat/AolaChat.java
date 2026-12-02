@@ -84,7 +84,8 @@ public final class AolaChat {
         Intent intent = new Intent(starter, AolaChatActivity.class)
                 .putExtra(EXTRA_SLUG, slug)
                 .putExtra(EXTRA_REF, options != null ? options.ref : null);
-        if (options != null && options.userToken != null) {
+        if (options != null && ChatAddress.isUserToken(options.userToken)) {
+            // Only a token the chat would use: an oversized one could make startActivity fail.
             intent.putExtra(EXTRA_USER_TOKEN, options.userToken);
         }
         if (activity == null) {

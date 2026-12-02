@@ -28,10 +28,14 @@ public final class AolaChatActivity extends Activity {
         // Slug and ref come from the intent every time. The token is used only when the activity
         // is first created, never when it is recreated (rotation, process death) or relaunched
         // from Recents with the old intent, so the page shows the chat it stored on the device.
+        // It is read once and removed from this intent at once, used or not, so the activity
+        // does not keep it (a recreation in this process gets the same intent object). Android
+        // keeps its own copy of the intent for process death and Recents: hence the two checks.
         Intent intent = getIntent();
         boolean first = savedInstanceState == null
                 && (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0;
         String token = first ? intent.getStringExtra(AolaChat.EXTRA_USER_TOKEN) : null;
+        intent.removeExtra(AolaChat.EXTRA_USER_TOKEN);
         chatView.load(intent.getStringExtra(AolaChat.EXTRA_SLUG),
                 new AolaChat.Options().ref(intent.getStringExtra(AolaChat.EXTRA_REF)).userToken(token));
     }

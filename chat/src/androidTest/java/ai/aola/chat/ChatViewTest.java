@@ -483,6 +483,15 @@ public class ChatViewTest {
         i = started.all().get(0);
         assertFalse(i.hasExtra("ai.aola.chat.USER_TOKEN"));
         assertNull(i.getStringExtra("ai.aola.chat.REF"));
+        // A token the chat would not use is not passed on: an oversized one could fail startActivity.
+        String tooLong = new String(new char[4093]).replace('\0', 'a') + ".b.c"; // 4097
+        for (String invalid : new String[] {"not a token", "a.b", "", tooLong}) {
+            started.clear();
+            AolaChat.open(app, "my-shop", new AolaChat.Options().userToken(invalid));
+            i = started.all().get(0);
+            assertFalse(invalid.length() + " chars", i.hasExtra("ai.aola.chat.USER_TOKEN"));
+            assertEquals("my-shop", i.getStringExtra("ai.aola.chat.SLUG"));
+        }
     }
 
     @Test
@@ -500,12 +509,17 @@ public class ChatViewTest {
         try (LocalDeadEndProxy proxy = new LocalDeadEndProxy();
                 ActivityScenario<AolaChatActivity> s = ActivityScenario.launch(intent)) {
             final AtomicReference<String> before = new AtomicReference<>();
-            s.onActivity(a -> before.set(a.chatView().webView().getUrl()));
+            s.onActivity(a -> {
+                before.set(a.chatView().webView().getUrl());
+                assertFalse("the activity keeps no token after first create",
+                        a.getIntent().hasExtra("ai.aola.chat.USER_TOKEN"));
+                assertEquals("test-shop", a.getIntent().getStringExtra("ai.aola.chat.SLUG"));
+            });
             assertEquals(expected + "#id=aaaa.bbbb.cccc", before.get());
 
             s.recreate();
             s.onActivity(a -> {
-                assertEquals("aaaa.bbbb.cccc", a.getIntent().getStringExtra("ai.aola.chat.USER_TOKEN"));
+                assertFalse(a.getIntent().hasExtra("ai.aola.chat.USER_TOKEN"));
                 assertEquals(expected, a.chatView().webView().getUrl());
             });
         }
@@ -529,6 +543,7 @@ public class ChatViewTest {
             s.onActivity(a -> {
                 assertTrue("the flag reaches the activity",
                         (a.getIntent().getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0);
+                assertFalse("the unused token is removed too", a.getIntent().hasExtra("ai.aola.chat.USER_TOKEN"));
                 assertEquals(expected, a.chatView().webView().getUrl());
             });
         }

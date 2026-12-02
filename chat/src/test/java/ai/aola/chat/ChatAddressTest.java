@@ -72,14 +72,32 @@ public class ChatAddressTest {
                 ChatAddress.build("my-shop", null, null, "a" + longest));
     }
 
+    private static final String[] MALFORMED_TOKENS = {"a.b", "a.b.c.d", "a..c", ".b.c", "a.b.",
+        "a b.c.d", "a#b.c.d", "a&x=1.b.c", "a%41.b.c", "a+b.c.d", "a/b.c.d", "a=.b.c", "\u00e4.b.c",
+        "a.b.c\n"};
+
     @Test
     public void malformedTokenDropped() {
-        for (String t : new String[] {"a.b", "a.b.c.d", "a..c", ".b.c", "a.b.", "a b.c.d", "a#b.c.d",
-                "a&x=1.b.c", "a%41.b.c", "a+b.c.d", "a/b.c.d", "a=.b.c", "\u00e4.b.c", "a.b.c\n"}) {
+        for (String t : MALFORMED_TOKENS) {
             assertEquals(
                     "case of " + t.length() + " chars",
                     ChatAddress.build("my-shop", null, null),
                     ChatAddress.build("my-shop", null, null, t));
+        }
+    }
+
+    @Test
+    public void isUserTokenIsTheRuleBuildUses() {
+        String longest = new String(new char[4092]).replace('\0', 'a') + ".b.c"; // 4096
+        for (String t : new String[] {"aaaa.bbbb.cccc", "aB3-_x.yZ9_-q.s-_0", "a.b.c", longest}) {
+            assertTrue(t.length() + " chars", ChatAddress.isUserToken(t));
+            assertTrue(ChatAddress.build("my-shop", null, null, t).endsWith("#id=" + t));
+        }
+        assertFalse(ChatAddress.isUserToken(null));
+        assertFalse(ChatAddress.isUserToken(""));
+        assertFalse("4097 chars", ChatAddress.isUserToken("a" + longest));
+        for (String t : MALFORMED_TOKENS) {
+            assertFalse("case of " + t.length() + " chars", ChatAddress.isUserToken(t));
         }
     }
 

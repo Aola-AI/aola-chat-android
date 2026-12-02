@@ -31,10 +31,10 @@ final class ChatAddress {
     }
 
     /**
-     * Like {@link #build(String, String, String)}, and appends {@code #id=<userToken>} when the
-     * token is JWT-shaped (three dot-separated parts of {@code A-Z a-z 0-9 _ -}) and at most
-     * {@link #MAX_TOKEN_LENGTH} characters. Any other token, and null or empty, leaves the address
-     * without a fragment, so the chat opens as a guest.
+     * Like {@link #build(String, String, String)}, and appends {@code #id=<userToken>} when {@link
+     * #isUserToken} accepts the token. Any other token, and null or empty, leaves the address
+     * without a fragment: no one is signed in, and the page shows the chat it stored on the device
+     * (a guest chat if none is stored).
      */
     static String build(String slug, String ref, String language, String userToken) {
         if (slug == null || !SLUG.matcher(slug).matches()) {
@@ -53,12 +53,20 @@ final class ChatAddress {
                 address.append("&lang=").append(lang);
             }
         }
-        if (userToken != null
-                && userToken.length() <= MAX_TOKEN_LENGTH
-                && TOKEN.matcher(userToken).matches()) {
+        if (isUserToken(userToken)) {
             address.append("#id=").append(userToken);
         }
         return address.toString();
+    }
+
+    /**
+     * The one rule for a userToken (C1): JWT-shaped (three dot-separated parts of {@code A-Z a-z
+     * 0-9 _ -}) and at most {@link #MAX_TOKEN_LENGTH} characters. False for null and empty.
+     */
+    static boolean isUserToken(String userToken) {
+        return userToken != null
+                && userToken.length() <= MAX_TOKEN_LENGTH
+                && TOKEN.matcher(userToken).matches();
     }
 
     /** The address cut at the first {@code #}, so without the token; null for null. */

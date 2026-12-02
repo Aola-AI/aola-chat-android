@@ -70,16 +70,16 @@ public class SignedInTest {
     }
 
     @Test
-    public void tokenReachesThePageInTheFragmentAndNoRequest() {
+    public void tokenReachesThePageInTheFragmentNeverInARequestPathOrQuery() {
         loadWith(TOKEN_A);
-        waitForTitle("boot#id=" + TOKEN_A);
+        waitForTitle("boot#id=" + TOKEN_A); // the page read it from location.hash
         assertFalse(sandbox.requested().isEmpty());
         for (String url : sandbox.requested()) {
-            // WebView reports the fragment to shouldInterceptRequest, but a real HTTP request never
-            // carries one: what goes on the wire is the address up to the '#'.
+            // shouldInterceptRequest reports the fragment too; the path and query, the part of the
+            // address a request carries, must not hold the token.
             int hash = url.indexOf('#');
-            String wire = hash >= 0 ? url.substring(0, hash) : url;
-            assertFalse(url, wire.contains(TOKEN_A));
+            String pathAndQuery = hash >= 0 ? url.substring(0, hash) : url;
+            assertFalse("the token is in a request's path or query: " + url, pathAndQuery.contains(TOKEN_A));
         }
     }
 
@@ -114,7 +114,7 @@ public class SignedInTest {
     }
 
     @Test
-    public void nullOptionsOrAnInvalidTokenOpenTheGuestChat() {
+    public void nullOptionsOrAnInvalidTokenOpenTheChatWithoutAToken() {
         onMain(() -> view.load("test-shop", (AolaChat.Options) null));
         waitForTitle("boot");
         loadWith("not a token");

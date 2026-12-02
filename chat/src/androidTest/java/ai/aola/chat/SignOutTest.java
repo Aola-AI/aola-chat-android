@@ -13,6 +13,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.view.View;
 import android.view.ViewGroup;
+import android.webkit.WebChromeClient;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import androidx.test.core.app.ActivityScenario;
@@ -42,6 +43,16 @@ public class SignOutTest {
     private static final String CHAT_ORIGIN = "https://chat.aola.ai/";
     private static final String SET_ITEM = "localStorage.setItem('aola.signout-test','1')";
     private static final String GET_ITEM = "localStorage.getItem('aola.signout-test')";
+    private static final String OTHER_ORIGIN = "https://example.com/";
+    /** An IndexedDB database: storage that {@code WebStorage.deleteOrigin} removes and {@code localStorage.clear()} does not. */
+    private static final String MAKE_DB = "var r=indexedDB.open('aola-signout-test');"
+            + "r.onupgradeneeded=function(){r.result.createObjectStore('s')};"
+            + "r.onsuccess=function(){r.result.close();done('made')};r.onerror=function(){done('error')}";
+    private static final String COUNT_DB = "indexedDB.databases().then(function(d){"
+            + "done(d.filter(function(x){return x.name==='aola-signout-test'}).length)},"
+            + "function(){done('error')})";
+    private static final String DELETE_DB = "var r=indexedDB.deleteDatabase('aola-signout-test');"
+            + "r.onsuccess=r.onerror=r.onblocked=function(){done('deleted')}";
 
     private ActivityScenario<TestHostActivity> scenario;
     private AolaChatView view;
@@ -210,6 +221,53 @@ public class SignOutTest {
             onMain(() -> web.get().destroy());
         }
         return result.get();
+    }
+
+    /**
+     * Like {@link #inPageOf}, for a script that ends later: it calls {@code done(value)}, and this
+     * returns the value as a string.
+     */
+    private static String asyncInPageOf(String origin, String script) {
+        AtomicReference<String> result = new AtomicReference<>();
+        AtomicReference<WebView> web = new AtomicReference<>();
+        onMain(() -> {
+            WebView w = new WebView(ApplicationProvider.getApplicationContext());
+            w.getSettings().setJavaScriptEnabled(true);
+            w.getSettings().setDomStorageEnabled(true);
+            w.setWebChromeClient(new WebChromeClient() {
+                @Override
+                public void onReceivedTitle(WebView v, String title) {
+                    if (title != null && title.startsWith("done:")) {
+                        result.compareAndSet(null, title.substring(5));
+                    }
+                }
+            });
+            web.set(w);
+            String page = "<script>(function(done){" + script + "})(function(v){document.title='done:'+v})</script>";
+            w.loadDataWithBaseURL(origin, page, "text/html", "utf-8", null);
+        });
+        try {
+            waitUntil("the script ended in " + origin, 10_000, () -> result.get() != null);
+        } finally {
+            onMain(() -> web.get().destroy());
+        }
+        return result.get();
+    }
+
+    @Test
+    public void signOutDeletesTheChatOriginsOtherStorageAndKeepsOtherSites() {
+        assertEquals("made", asyncInPageOf(CHAT_ORIGIN, MAKE_DB));
+        assertEquals("made", asyncInPageOf(OTHER_ORIGIN, MAKE_DB));
+        try {
+            assertEquals("the chat origin's database is there", "1", asyncInPageOf(CHAT_ORIGIN, COUNT_DB));
+            onMain(() -> AolaChat.signOut(ApplicationProvider.getApplicationContext()));
+            waitUntil("sign-out done", 10_000, () -> !AolaChat.isSigningOut());
+            assertEquals("WebStorage.deleteOrigin removed it", "0", asyncInPageOf(CHAT_ORIGIN, COUNT_DB));
+            assertEquals("another site's database stays", "1", asyncInPageOf(OTHER_ORIGIN, COUNT_DB));
+        } finally {
+            asyncInPageOf(CHAT_ORIGIN, DELETE_DB);
+            asyncInPageOf(OTHER_ORIGIN, DELETE_DB);
+        }
     }
 
     @Test

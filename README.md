@@ -9,7 +9,7 @@ Android 7.0 (API 24) or later, with an up-to-date Android System WebView. Your a
 ## Install
 
 ```kotlin
-implementation("ai.aola:chat:1.0.0")
+implementation("ai.aola:chat:1.1.0")
 ```
 
 It comes from Maven Central. `ai.aola:chat` is the only official coordinates of this library.
@@ -25,6 +25,18 @@ AolaChat.open(this, "my-shop")
 ```java
 AolaChat.open(this, "my-shop");
 ```
+
+## Signed-in customers
+
+If your app has customer accounts, pass your server's token for the signed-in customer and the bot already knows who they are. Call `signOut` when they sign out.
+
+```kotlin
+AolaChat.open(this, "my-shop", AolaChat.Options().userToken(token))
+
+AolaChat.signOut(context)
+```
+
+Setup, the token and the sign-out details are in the [guide](docs/GUIDE.md#signed-in-customers).
 
 ## Card taps
 
@@ -42,7 +54,7 @@ Route by `card.url` after checking its host. `card.itemId` is Aola's id for the 
 
 ## Privacy
 
-The library adds no tracking or analytics. What the visitor types goes to your business's chat, as on your website. See the guide for Google Play Data safety.
+The library adds no tracking or analytics. What the visitor types goes to your business's chat, as on your website. If you pass a signed-in customer's token, their name, email address, phone number and user ID go there too. See the guide for Google Play Data safety.
 
 ## Security
 
@@ -54,7 +66,7 @@ Report vulnerabilities privately, see [SECURITY.md](SECURITY.md).
 
 ## More
 
-[docs/GUIDE.md](docs/GUIDE.md): embedding the chat in your own screen (XML, Compose), options, the card message, Data safety, what the library can't guard against, a real-phone checklist.
+[docs/GUIDE.md](docs/GUIDE.md): embedding the chat in your own screen (XML, Compose), signed-in customers, options, the card message, Data safety, what the library can't guard against, a real-phone checklist.
 
 ## License
 

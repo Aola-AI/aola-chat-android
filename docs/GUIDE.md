@@ -1,6 +1,6 @@
 # Aola Chat guide
 
-The details behind the [README](../README.md): everything about showing the chat, card taps, options, privacy and testing.
+The details behind the [README](../README.md): everything about showing the chat, card taps, signed-in customers, options, privacy and testing.
 
 ## Requirements
 
@@ -15,7 +15,7 @@ The details behind the [README](../README.md): everything about showing the chat
 In your module's `build.gradle.kts`:
 
 ```kotlin
-implementation("ai.aola:chat:1.0.0")
+implementation("ai.aola:chat:1.1.0")
 ```
 
 It comes from Maven Central, so no extra repository line is needed. `ai.aola:chat` is the only official coordinates of this library; `https://github.com/Aola-AI/aola-chat-android` is the only official source.
@@ -181,14 +181,85 @@ The chat page, opened with `app=1`, tells the library about a tap with a message
 
 The whole message is at most 4096 characters of JSON. The library ignores any other message: a missing or extra key, another kind, a value of the wrong type. This contract is fixed for `app=1`.
 
+## Signed-in customers
+
+If your app has customer accounts, the chat can know who the customer is, so the bot never asks for their name, phone or email. Your server vouches for the customer with a short-lived signed token, and the app passes it to the chat.
+
+1. In Aola: **Web chat → Install → Signed-in customers → Create secret** (org owners and admins). The secret stays on your server, never in the app.
+2. Your server signs a token. Node sample:
+
+   ```js
+   const token = jwt.sign({ sub, name, email, phone }, process.env.AOLA_SECRET, { algorithm: 'HS256', expiresIn: '1h' })
+   ```
+
+   The rules:
+   - `sub` is required, 1 to 128 characters;
+   - `exp` is required and at most 24 hours ahead (use 1 hour);
+   - `name` at most 100 characters, `email` at most 254, `phone` at most 32; a claim that breaks its cap is dropped;
+   - the whole token is at most 4096 bytes;
+   - HS256 only;
+   - the key is the whole secret string, as UTF-8 bytes.
+3. The app fetches a **fresh token every time it opens the chat**, because tokens are short-lived.
+
+   Kotlin:
+
+   ```kotlin
+   lifecycleScope.launch {
+       val token = api.chatToken()
+       AolaChat.open(this@MainActivity, "my-shop", AolaChat.Options().userToken(token))
+   }
+   ```
+
+   Embedded in your own screen:
+
+   ```kotlin
+   chat.load("my-shop", AolaChat.Options().userToken(token))
+   ```
+
+   Java:
+
+   ```java
+   api.chatToken(token ->
+           AolaChat.open(this, "my-shop", new AolaChat.Options().userToken(token)));
+   ```
+
+   ```java
+   chat.load("my-shop", new AolaChat.Options().userToken(token));
+   ```
+
+   (`api.chatToken` stands for your own call to your server.)
+4. When the customer signs out, stop passing their token, then call `AolaChat.signOut(context)`:
+
+   ```kotlin
+   AolaChat.signOut(context)
+   ```
+
+   ```java
+   AolaChat.signOut(context);
+   ```
+
+   Call it from any thread; it returns at once. It waits up to 2 seconds for open chats to close, then clears what chat.aola.ai stored in the app's WebView. Open chats reload as guests, and chats opened meanwhile wait until the clear is done. Call it in the app process that shows the chat.
+
+The details:
+
+- The token travels after `#` (`#id=<token>`), which is never sent to a server. The library never logs it and never puts it in the Intent's address.
+- A new token reloads the chat; the same token again changes nothing, so it is safe to call from Compose `update`.
+- The full-screen chat uses the token only when it opens. After a rotation, after Android recreates it, or when it is brought back from Recents, it shows the chat stored on the device and the token is not sent again.
+- A token that is not JWT-shaped (three base64url parts) or is longer than 4096 characters is ignored, and the chat opens as a guest.
+- A token Aola refuses leaves the chat as it was.
+- A session lasts 24 hours on Aola's side and renews with each fresh token.
+- Never put the token or user data in `ref`.
+
 ## Options
 
 `ref` is a short label saying where in your app the chat was opened. It defaults to `android`. Use 1 to 40 characters from `a-z`, `0-9`, `_` and `-`; anything else is replaced by the default. It is sent in the page address and kept with the conversation, so never put personal data in it: no user ids, names, email addresses or phone numbers.
 
 ```kotlin
-AolaChat.open(this, "my-shop", "order-help")
-// or: chat.load("my-shop", "order-help")
+AolaChat.open(this, "my-shop", AolaChat.Options().ref("order-help"))
+// or: chat.load("my-shop", AolaChat.Options().ref("order-help"))
 ```
+
+`open(context, slug, "order-help")` and `load(slug, "order-help")`, with the label as a string, still work. Because two methods now take a third argument, `open(context, slug, null)` and `load(slug, null)` no longer compile: write `open(context, slug)` or `load(slug)`.
 
 ## What the library does and does not do
 
@@ -205,11 +276,12 @@ AolaChat.open(this, "my-shop", "order-help")
 
 ## Google Play Data safety
 
-The library adds no tracking or analytics. The chat may ask the visitor for a name, an email address or a phone number, and sends what they type (including their messages) to your business's chat, as on your website. In your app's Data safety form, declare these as collected, for app functionality, encrypted in transit, and not used for advertising or analytics:
+The library adds no tracking or analytics. The chat may ask the visitor for a name, an email address or a phone number, and sends what they type (including their messages) to your business's chat, as on your website. When your app passes a `userToken`, the name, email address, phone number and user id (`sub`) in it are sent to your business's chat too. In your app's Data safety form, declare these as collected, for app functionality, encrypted in transit, and not used for advertising or analytics:
 
-- Name
-- Email address
-- Phone number
+- Name (Personal info)
+- Email address (Personal info)
+- Phone number (Personal info)
+- User IDs (Personal info)
 - Messages (other in-app messages)
 
 You fill in the form for your app; check it against what your chat actually asks for.
@@ -232,6 +304,9 @@ WebViews behave differently on emulators and real phones, especially with links 
 - [ ] Tap a link in a bot reply, and "Powered by Aola". Each opens outside the chat, and the chat stays where it was.
 - [ ] Tap a `mailto:` or `tel:` link, if the bot shows one. Mail or Phone opens.
 - [ ] Turn the phone sideways and back: the conversation is still there.
+- [ ] Open the chat signed in: the bot never asks for your name, phone or email.
+- [ ] Turn the phone: still the signed-in chat.
+- [ ] Sign out, then open the chat: it is empty.
 - [ ] Press back: the chat closes. Open it again: the conversation is still there.
 - [ ] Open the keyboard on a small phone: the message box stays visible above it.
 - [ ] On a phone with no mail app, tap a `mailto:` link. The app does not crash.

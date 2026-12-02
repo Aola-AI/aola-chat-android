@@ -18,7 +18,8 @@ public class MainActivity extends Activity {
 
         Button open = new Button(this);
         open.setText(R.string.open_chat);
-        open.setOnClickListener(v -> AolaChat.open(this, "my-shop"));
+        open.setOnClickListener(v -> AolaChat.open(this, "my-shop",
+                new AolaChat.Options().userToken(signedInToken())));
 
         FrameLayout root = new FrameLayout(this);
         root.addView(open, new FrameLayout.LayoutParams(
@@ -26,5 +27,13 @@ public class MainActivity extends Activity {
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.CENTER));
         setContentView(root);
+    }
+
+    /**
+     * Your server's token for the signed-in customer, fetched fresh each time; null opens the chat
+     * as a guest.
+     */
+    private String signedInToken() {
+        return null;
     }
 }

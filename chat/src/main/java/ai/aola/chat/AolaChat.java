@@ -14,6 +14,7 @@ import android.content.Intent;
 public final class AolaChat {
     static final String EXTRA_SLUG = "ai.aola.chat.SLUG";
     static final String EXTRA_REF = "ai.aola.chat.REF";
+    static final String EXTRA_USER_TOKEN = "ai.aola.chat.USER_TOKEN";
 
     private static volatile AolaCardTapListener cardTapListener;
 
@@ -28,7 +29,7 @@ public final class AolaChat {
      *     invalid slug opens an empty screen.
      */
     public static void open(Context context, String slug) {
-        open(context, slug, null);
+        open(context, slug, (String) null);
     }
 
     /**
@@ -40,11 +41,30 @@ public final class AolaChat {
      *     a-z}, {@code 0-9}, {@code _} and {@code -}; null or invalid means {@code "android"}
      */
     public static void open(Context context, String slug, String ref) {
+        open(context, slug, new Options().ref(ref));
+    }
+
+    /**
+     * Opens the chat full screen with {@link Options}, for example for a signed-in customer.
+     *
+     * <p>The full-screen chat uses the {@link Options#userToken(String) token} when it is first
+     * created. After a rotation, process death or a relaunch from the recent apps list it shows the
+     * chat stored on the device, and the token is not used again.
+     *
+     * @param context any context; from a non-activity context the chat opens in a new task
+     * @param slug the chat's address name, as in {@code https://chat.aola.ai/c/<slug>}
+     * @param options the options; read once, during this call. Null opens a guest chat, as {@link
+     *     #open(Context, String)} does.
+     */
+    public static void open(Context context, String slug, Options options) {
         Activity activity = activityOf(context);
         Context starter = activity != null ? activity : context;
         Intent intent = new Intent(starter, AolaChatActivity.class)
                 .putExtra(EXTRA_SLUG, slug)
-                .putExtra(EXTRA_REF, ref);
+                .putExtra(EXTRA_REF, options != null ? options.ref : null);
+        if (options != null && options.userToken != null) {
+            intent.putExtra(EXTRA_USER_TOKEN, options.userToken);
+        }
         if (activity == null) {
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         }

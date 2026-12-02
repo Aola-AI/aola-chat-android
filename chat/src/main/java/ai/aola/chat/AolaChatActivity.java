@@ -25,10 +25,15 @@ public final class AolaChatActivity extends Activity {
         chatView.setBackgroundColor(Color.WHITE);
         drawEdgeToEdge(getWindow(), chatView);
         setContentView(chatView);
-        // The address travels in the intent, so a recreated activity (rotation, process death)
-        // shows the same chat.
+        // Slug and ref come from the intent every time. The token is used only when the activity
+        // is first created, never when it is recreated (rotation, process death) or relaunched
+        // from Recents with the old intent, so the page shows the chat it stored on the device.
         Intent intent = getIntent();
-        chatView.load(intent.getStringExtra(AolaChat.EXTRA_SLUG), intent.getStringExtra(AolaChat.EXTRA_REF));
+        boolean first = savedInstanceState == null
+                && (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0;
+        String token = first ? intent.getStringExtra(AolaChat.EXTRA_USER_TOKEN) : null;
+        chatView.load(intent.getStringExtra(AolaChat.EXTRA_SLUG),
+                new AolaChat.Options().ref(intent.getStringExtra(AolaChat.EXTRA_REF)).userToken(token));
     }
 
     @Override

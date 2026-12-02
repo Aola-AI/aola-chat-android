@@ -463,4 +463,73 @@ public class ChatViewTest {
             }
         }
     }
+
+    @Test
+    public void openWithOptionsPutsTheTokenInAnExtraOnly() {
+        Context app = ApplicationProvider.getApplicationContext();
+        AolaChat.open(app, "my-shop", new AolaChat.Options().ref("promo").userToken("aaaa.bbbb.cccc"));
+        Intent i = started.all().get(0);
+        assertEquals(AolaChatActivity.class.getName(), i.getComponent().getClassName());
+        assertEquals("my-shop", i.getStringExtra("ai.aola.chat.SLUG"));
+        assertEquals("promo", i.getStringExtra("ai.aola.chat.REF"));
+        assertEquals("aaaa.bbbb.cccc", i.getStringExtra("ai.aola.chat.USER_TOKEN"));
+        assertNull(i.getData());
+        assertNull(i.getAction());
+        assertFalse("what ActivityManager logs", i.toString().contains("aaaa"));
+        assertTrue((i.getFlags() & Intent.FLAG_ACTIVITY_NEW_TASK) != 0);
+        started.clear();
+        AolaChat.open(app, "my-shop", (AolaChat.Options) null);
+        i = started.all().get(0);
+        assertFalse(i.hasExtra("ai.aola.chat.USER_TOKEN"));
+        assertNull(i.getStringExtra("ai.aola.chat.REF"));
+    }
+
+    @Test
+    public void activityUsesTheTokenOnceAndNotWhenRecreated() throws Exception {
+        assumeTrue("this WebView cannot override its proxy", LocalDeadEndProxy.isSupported());
+        started.close();
+        scenario.close();
+        scenario = null;
+        Context app = ApplicationProvider.getApplicationContext();
+        Intent intent = new Intent(app, AolaChatActivity.class)
+                .putExtra("ai.aola.chat.SLUG", "test-shop")
+                .putExtra("ai.aola.chat.REF", "recreate-test")
+                .putExtra("ai.aola.chat.USER_TOKEN", "aaaa.bbbb.cccc");
+        final String expected = ChatAddress.build("test-shop", "recreate-test", Locale.getDefault().getLanguage());
+        try (LocalDeadEndProxy proxy = new LocalDeadEndProxy();
+                ActivityScenario<AolaChatActivity> s = ActivityScenario.launch(intent)) {
+            final AtomicReference<String> before = new AtomicReference<>();
+            s.onActivity(a -> before.set(a.chatView().webView().getUrl()));
+            assertEquals(expected + "#id=aaaa.bbbb.cccc", before.get());
+
+            s.recreate();
+            s.onActivity(a -> {
+                assertEquals("aaaa.bbbb.cccc", a.getIntent().getStringExtra("ai.aola.chat.USER_TOKEN"));
+                assertEquals(expected, a.chatView().webView().getUrl());
+            });
+        }
+    }
+
+    @Test
+    public void activityLaunchedFromRecentsDoesNotUseTheToken() throws Exception {
+        assumeTrue("this WebView cannot override its proxy", LocalDeadEndProxy.isSupported());
+        started.close();
+        scenario.close();
+        scenario = null;
+        Context app = ApplicationProvider.getApplicationContext();
+        Intent intent = new Intent(app, AolaChatActivity.class)
+                .putExtra("ai.aola.chat.SLUG", "test-shop")
+                .putExtra("ai.aola.chat.REF", "recreate-test")
+                .putExtra("ai.aola.chat.USER_TOKEN", "aaaa.bbbb.cccc")
+                .addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY);
+        final String expected = ChatAddress.build("test-shop", "recreate-test", Locale.getDefault().getLanguage());
+        try (LocalDeadEndProxy proxy = new LocalDeadEndProxy();
+                ActivityScenario<AolaChatActivity> s = ActivityScenario.launch(intent)) {
+            s.onActivity(a -> {
+                assertTrue("the flag reaches the activity",
+                        (a.getIntent().getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0);
+                assertEquals(expected, a.chatView().webView().getUrl());
+            });
+        }
+    }
 }

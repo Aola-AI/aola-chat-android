@@ -30,8 +30,9 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * Your server's token for the signed-in customer, fetched fresh each time; null opens the chat
-     * as a guest.
+     * Your server's token for the signed-in customer, fetched fresh each time. Null signs no one
+     * in: the chat stored on the device shows (a guest chat if none is stored). To sign a customer
+     * out, call AolaChat.signOut.
      */
     private String signedInToken() {
         return null;

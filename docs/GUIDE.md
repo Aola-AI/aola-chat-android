@@ -126,11 +126,11 @@ fun SupportChat(modifier: Modifier = Modifier) {
 }
 ```
 
-Call `load()` in `factory`, not in `update`: `update` runs again on every recomposition.
+`update` runs again on every recomposition. Calling `load` again with the same slug and options changes nothing, so `load()` may go in `factory` or in `update`; put it in `update` when its arguments can change, such as a signed-in customer's token (see [Signed-in customers](#signed-in-customers)).
 
 Call `destroy()` when you embed the view yourself: from your screen's `onDestroy` (or from `onDestroyView` in a fragment, or `onRelease` in Compose). It releases the WebView, is safe to call twice, and after it the view shows nothing and never calls your card listener. `AolaChatActivity` does this for you.
 
-Call the view's methods from the main thread. If you call `load` again with another slug, the chat reloads for it: the previous chat's page is closed first, nothing shows or acts until the new chat's own page has drawn, and there is no going back to the previous one. Calling it again with the same slug changes nothing: the conversation stays as it is, and a chat still loading keeps loading. Only after a failed load, or once the chat has been loading for 10 seconds, does a repeat call start it again. A chat that has not shown after 10 seconds also gets a retry button, while it goes on loading.
+Call the view's methods from the main thread. If you call `load` again with another slug, or other options (another `ref` or token), the chat reloads for it: the previous chat's page is closed first, nothing shows or acts until the new chat's own page has drawn, and there is no going back to the previous one. Calling it again with the same slug and options changes nothing: the conversation stays as it is, and a chat still loading keeps loading. Only after a failed load, or once the chat has been loading for 10 seconds, does a repeat call start it again. A chat that has not shown after 10 seconds also gets a retry button, while it goes on loading.
 
 ## Card taps
 
@@ -227,6 +227,16 @@ If your app has customer accounts, the chat can know who the customer is, so the
    chat.load("my-shop", new AolaChat.Options().userToken(token));
    ```
 
+   Jetpack Compose, with the token in `update` so that a token fetched later reaches the chat:
+
+   ```kotlin
+   AndroidView(
+       factory = { AolaChatView(it) },
+       update = { it.load("my-shop", AolaChat.Options().userToken(token)) },
+       onRelease = { it.destroy() },
+   )
+   ```
+
    (`api.chatToken` stands for your own call to your server.)
 4. When the customer signs out, stop passing their token, then call `AolaChat.signOut(context)`:
 
@@ -238,14 +248,14 @@ If your app has customer accounts, the chat can know who the customer is, so the
    AolaChat.signOut(context);
    ```
 
-   Call it from any thread; it returns at once. It waits up to 2 seconds for open chats to close, then clears what chat.aola.ai stored in the app's WebView. Open chats reload as guests, and chats opened meanwhile wait until the clear is done. Call it in the app process that shows the chat.
+   Call it from any thread; it returns at once. It drops the pages of open chats, waits up to 2 seconds for them to be gone, then clears what chat.aola.ai stored in the app's WebView. Open chats reload as guests, and chats opened meanwhile wait until the clear is done. Call it in the app process that shows the chat.
 
 The details:
 
-- The token travels after `#` (`#id=<token>`), which is never sent to a server. The library never logs it and never puts it in the Intent's address.
-- A new token reloads the chat; the same token again changes nothing, so it is safe to call from Compose `update`.
+- The token travels after `#` (`#id=<token>`), so it is not part of the page request and never appears in web server or proxy logs. The chat page sends it to Aola only to sign the customer in. The library never logs it and never puts it in the Intent's address.
+- A new token reloads the chat; the same slug and token again change nothing, so `load` is safe to call from Compose `update`.
 - The full-screen chat uses the token only when it opens. After a rotation, after Android recreates it, or when it is brought back from Recents, it shows the chat stored on the device and the token is not sent again.
-- A token that is not JWT-shaped (three base64url parts) or is longer than 4096 characters is ignored, and the chat opens as a guest.
+- No token (null), or one that is not JWT-shaped (three base64url parts) or is over 4096 characters, signs no one in: the chat stored on the device shows (a guest chat if none is stored). To sign a customer out, call `signOut`.
 - A token Aola refuses leaves the chat as it was.
 - A session lasts 24 hours on Aola's side and renews with each fresh token.
 - Never put the token or user data in `ref`.

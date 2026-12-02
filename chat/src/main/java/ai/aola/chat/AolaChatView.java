@@ -171,10 +171,12 @@ public class AolaChatView extends FrameLayout {
     }
 
     /**
-     * Shows the chat with this slug. Calling it again with another slug switches to that chat;
-     * calling it with the same slug keeps the conversation as it is, and lets a chat still on its
-     * way keep loading (it starts it again only after a failed load, or after 10 seconds). A chat
-     * that has not shown after 10 seconds gets a retry button, while it goes on loading.
+     * Shows the chat with this slug. Calling {@code load} again with another slug switches to that
+     * chat, and with other options (another {@code ref} or {@code userToken}) loads the chat
+     * again. Calling it again with the same slug and the same options (none, for this method)
+     * keeps the conversation as it is, and lets a chat still on its way keep loading (it starts it
+     * again only after a failed load, or after 10 seconds). A chat that has not shown after 10
+     * seconds gets a retry button, while it goes on loading.
      *
      * @param slug the chat's address name, as in {@code https://chat.aola.ai/c/<slug>}. An
      *     invalid slug stops the chat and shows nothing.
@@ -198,9 +200,13 @@ public class AolaChatView extends FrameLayout {
     /**
      * Shows the chat with this slug, with the options given. A {@code userToken} signs the visitor
      * in. A new {@code userToken} reloads the chat, and the page starts as that customer; the same
-     * {@code userToken} again changes nothing. Fetch a fresh token each time the chat opens, as a
+     * slug and options again change nothing. Fetch a fresh token each time the chat opens, as a
      * token is short-lived. The values are read now: changing the {@code options} object later
      * changes nothing. Null {@code options} is the same as {@link #load(String)}.
+     *
+     * <p>No token, or one that is not JWT-shaped or is longer than 4096 characters, signs no one
+     * in: the chat stored on the device shows (a guest chat if none is stored). To sign a customer
+     * out, call {@link AolaChat#signOut(Context)}.
      *
      * @param slug the chat's address name, as in {@code https://chat.aola.ai/c/<slug>}. An
      *     invalid slug stops the chat and shows nothing.

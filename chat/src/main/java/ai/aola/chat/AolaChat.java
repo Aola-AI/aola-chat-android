@@ -16,7 +16,8 @@ import java.util.WeakHashMap;
  * Opens a business's Aola chat in your app.
  *
  * <p>{@link #open(Context, String)} shows the chat full screen in {@link AolaChatActivity}. To put
- * the chat inside your own layout, use {@link AolaChatView} instead.
+ * the chat inside your own layout, use {@link AolaChatView} instead. For a signed-in customer, pass
+ * their token in {@link Options}; when they sign out of your app, call {@link #signOut(Context)}.
  */
 public final class AolaChat {
     static final String EXTRA_SLUG = "ai.aola.chat.SLUG";
@@ -75,8 +76,8 @@ public final class AolaChat {
      *
      * @param context any context; from a non-activity context the chat opens in a new task
      * @param slug the chat's address name, as in {@code https://chat.aola.ai/c/<slug>}
-     * @param options the options; read once, during this call. Null opens a guest chat, as {@link
-     *     #open(Context, String)} does.
+     * @param options the options; read once, during this call. Null is the same as {@link
+     *     #open(Context, String)}.
      */
     public static void open(Context context, String slug, Options options) {
         Activity activity = activityOf(context);
@@ -119,10 +120,10 @@ public final class AolaChat {
      *
      * <p>It returns at once, and may be called from any thread. It removes what {@code
      * chat.aola.ai} stored in your app's WebView, so the next person who uses the device does not
-     * see the customer's chat; what other sites stored stays. Chats on screen ({@link
-     * AolaChatView}, {@link AolaChatActivity}) are closed first: it waits up to 2 seconds for them
-     * to close before it clears, and then they load again as guests. A chat asked for meanwhile
-     * waits until the clearing is over.
+     * see the customer's chat; what other sites stored stays. The pages of chats on screen ({@link
+     * AolaChatView}, {@link AolaChatActivity}) are dropped first: it waits up to 2 seconds for them
+     * to be gone before it clears, and then those chats load again as guests. A chat asked for
+     * meanwhile waits until the clearing is over.
      *
      * <p>Call it in the app process that shows the chat. If the system WebView cannot run (for
      * example while it is being updated), the stored chat may not be cleared.
@@ -145,7 +146,7 @@ public final class AolaChat {
     }
 
     /**
-     * On the main thread: closes every chat page, clears storage once they are gone (or after
+     * On the main thread: drops every chat page, clears storage once they are gone (or after
      * {@link #PAGES_GONE_MAX_MS}), and when the last running sign-out is done, the chats load again.
      */
     private static void startSignOut(final Context app) {
@@ -268,10 +269,13 @@ public final class AolaChat {
 
         /**
          * Opens the chat for a signed-in customer. Pass the JWT your server signed for this
-         * customer, fresh for each open. The library never logs it. A value that is not
-         * JWT-shaped, or is longer than 4096 characters, is ignored and the chat opens as a guest.
+         * customer, fresh for each open. The library never logs it.
          *
-         * @param userToken the customer's JWT, or null for a guest
+         * <p>Null, or a value that is not JWT-shaped or is longer than 4096 characters, signs no
+         * one in: the chat stored on the device shows (a guest chat if none is stored). To sign a
+         * customer out, call {@link AolaChat#signOut(Context)}.
+         *
+         * @param userToken the customer's JWT, or null for no sign-in
          * @return these options
          */
         public Options userToken(String userToken) {

@@ -4,6 +4,13 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.Intent;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.WeakHashMap;
 
 /**
  * Opens a business's Aola chat in your app.
@@ -15,8 +22,23 @@ public final class AolaChat {
     static final String EXTRA_SLUG = "ai.aola.chat.SLUG";
     static final String EXTRA_REF = "ai.aola.chat.REF";
     static final String EXTRA_USER_TOKEN = "ai.aola.chat.USER_TOKEN";
+    /** The origin whose stored data {@link #signOut} removes. */
+    static final String CHAT_ORIGIN = "https://chat.aola.ai";
+    /** How often a sign-out checks whether every chat page is gone, before it clears storage. */
+    private static final long PAGES_GONE_CHECK_MS = 50;
+    /** A sign-out clears storage after this long even if a chat page is not gone yet. */
+    private static final long PAGES_GONE_MAX_MS = 2000;
 
     private static volatile AolaCardTapListener cardTapListener;
+    /** Removes the chat's stored data. Tests replace it. */
+    static volatile ChatStorage.Wiper wiper = ChatStorage.SYSTEM;
+    /**
+     * Every chat view not yet destroyed, held weakly so a view the app dropped without {@link
+     * AolaChatView#destroy()} can still be collected. Guarded by itself.
+     */
+    private static final Map<AolaChatView, Boolean> views = new WeakHashMap<>();
+    /** Sign-outs started and not yet done. Changed on the main thread only; volatile for tests. */
+    private static volatile int signOutsRunning;
 
     private AolaChat() {}
 
@@ -88,6 +110,119 @@ public final class AolaChat {
 
     static AolaCardTapListener cardTapListener() {
         return cardTapListener;
+    }
+
+    /**
+     * Signs the customer out of the chat on this device. Call it when the customer signs out of
+     * your app, after you stop passing their token to {@link Options#userToken(String)}.
+     *
+     * <p>It returns at once, and may be called from any thread. It removes what {@code
+     * chat.aola.ai} stored in your app's WebView, so the next person who uses the device does not
+     * see the customer's chat; what other sites stored stays. Chats on screen ({@link
+     * AolaChatView}, {@link AolaChatActivity}) are closed first and then load again as guests. A
+     * chat asked for meanwhile waits until the stored data is gone.
+     *
+     * @param context any context; only its application context is kept
+     */
+    public static void signOut(Context context) {
+        Context app = context.getApplicationContext();
+        final Context appContext = app != null ? app : context;
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            new Handler(Looper.getMainLooper()).post(new Runnable() {
+                @Override
+                public void run() {
+                    signOut(appContext);
+                }
+            });
+            return;
+        }
+        startSignOut(appContext);
+    }
+
+    /**
+     * On the main thread: closes every chat page, clears storage once they are gone (or after
+     * {@link #PAGES_GONE_MAX_MS}), and when the last running sign-out is done, the chats load again.
+     */
+    private static void startSignOut(final Context app) {
+        signOutsRunning++;
+        final long started = SystemClock.uptimeMillis();
+        final Handler main = new Handler(Looper.getMainLooper());
+        final Runnable done = new Runnable() {
+            private boolean ran;
+
+            @Override
+            public void run() {
+                if (Looper.myLooper() != Looper.getMainLooper()) {
+                    main.post(this);
+                    return;
+                }
+                if (ran) {
+                    return; // only once per sign-out
+                }
+                ran = true;
+                signOutsRunning--;
+                if (signOutsRunning == 0) {
+                    for (AolaChatView view : registeredViews()) {
+                        view.endSignOut();
+                    }
+                }
+            }
+        };
+        Runnable wipeOncePagesGone = new Runnable() {
+            @Override
+            public void run() {
+                if (!allPagesGone() && SystemClock.uptimeMillis() - started < PAGES_GONE_MAX_MS) {
+                    main.postDelayed(this, PAGES_GONE_CHECK_MS);
+                    return;
+                }
+                try {
+                    wiper.wipe(app, done);
+                } catch (RuntimeException e) {
+                    done.run(); // the sign-out must end, or no chat would ever load again
+                }
+            }
+        };
+        try {
+            for (AolaChatView view : registeredViews()) {
+                view.beginSignOut();
+            }
+        } finally {
+            wipeOncePagesGone.run();
+        }
+    }
+
+    private static boolean allPagesGone() {
+        for (AolaChatView view : registeredViews()) {
+            if (!view.holdsNoPage()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** True while a sign-out runs: no chat may be asked for. */
+    static boolean isSigningOut() {
+        return signOutsRunning > 0;
+    }
+
+    /** A new chat view; {@link #signOut} reaches it until it is destroyed. */
+    static void register(AolaChatView view) {
+        synchronized (views) {
+            views.put(view, Boolean.TRUE);
+        }
+    }
+
+    static void unregister(AolaChatView view) {
+        synchronized (views) {
+            views.remove(view);
+        }
+    }
+
+    /** A copy, so a view may register or unregister while the caller goes through it. */
+    private static List<AolaChatView> registeredViews() {
+        synchronized (views) {
+            return new ArrayList<>(views.keySet());
+        }
     }
 
     /** The activity behind {@code context}, or null when there is none. */

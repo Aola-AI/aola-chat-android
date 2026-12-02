@@ -132,6 +132,11 @@ public class AolaChatView extends FrameLayout {
     private boolean clearing;
     /** During a switch: a new document of an accepted chat has started in the main frame. */
     private boolean newPageStarted;
+    /**
+     * A sign-out has closed this view's chat page, or a chat was asked for while one runs: when
+     * the last sign-out is done, {@link #endSignOut} asks for the chat again.
+     */
+    private boolean waitingForSignOut;
     /** During a switch: the slugs that may end it (the requested chat, and where its server sent it). */
     private final Set<String> accepted = new HashSet<>();
 
@@ -160,6 +165,7 @@ public class AolaChatView extends FrameLayout {
         addView(retry, new LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
         if (!isInEditMode()) {
+            AolaChat.register(this);
             attachNewWebView();
         }
     }
@@ -281,8 +287,15 @@ public class AolaChatView extends FrameLayout {
         webView.loadUrl(BLANK);
     }
 
-    /** The WebView holds no page (or only the empty one): ask for the chat. */
+    /**
+     * The WebView holds no page (or only the empty one): ask for the chat. While a sign-out runs,
+     * the chat waits for it, so it never reads what is being cleared.
+     */
     private void requestChat() {
+        if (AolaChat.isSigningOut()) {
+            waitingForSignOut = true; // endSignOut asks again
+            return;
+        }
         blank = false; // from now on a page of the chat may commit at any time
         webView.clearHistory();
         webView.loadUrl(address);
@@ -360,9 +373,51 @@ public class AolaChatView extends FrameLayout {
         return switching && !clearing && redirect && LinkPolicy.isChatPage(url);
     }
 
-    /** True from the moment a chat is asked for until its own page has drawn. */
+    /**
+     * True from the moment a chat is asked for until its own page has drawn, and while the view
+     * waits for a sign-out: then the page closed by the sign-out may not navigate either.
+     */
     boolean isSwitching() {
-        return switching;
+        return switching || waitingForSignOut;
+    }
+
+    /**
+     * A sign-out starts: the chat page goes away (replaced by the empty page, as in a switch) and
+     * the view keeps its chat without the token, to ask for it again when {@link #endSignOut}
+     * comes. Until then nothing can act, and the page on its way out may not navigate.
+     */
+    void beginSignOut() {
+        if (destroyed) {
+            return;
+        }
+        address = ChatAddress.withoutUserToken(address);
+        page++;
+        forgetSwitch();
+        retry.setVisibility(GONE);
+        if (webView != null) {
+            webView.stopLoading();
+            if (!blank) {
+                clear();
+            }
+            webView.setVisibility(INVISIBLE);
+        }
+        waitingForSignOut = true;
+    }
+
+    /** Every sign-out is done: a chat closed by one, or asked for during one, loads now. */
+    void endSignOut() {
+        if (!waitingForSignOut) {
+            return;
+        }
+        waitingForSignOut = false;
+        if (!destroyed && address != null) {
+            showChat();
+        }
+    }
+
+    /** True when no page of a chat is left that could still run: no WebView, or only the empty page. */
+    boolean holdsNoPage() {
+        return webView == null || (blank && !clearing);
     }
 
     private boolean isAccepted(String url) {
@@ -421,6 +476,7 @@ public class AolaChatView extends FrameLayout {
      */
     public void destroy() {
         destroyed = true;
+        AolaChat.unregister(this);
         address = null;
         page++;
         forgetSwitch();

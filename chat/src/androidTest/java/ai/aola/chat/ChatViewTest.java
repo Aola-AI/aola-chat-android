@@ -376,7 +376,7 @@ public class ChatViewTest {
                 && view.webView().getVisibility() == View.VISIBLE && !view.isSwitching());
 
         // The same address again, once it shows, does not reload (the conversation stays).
-        onMain(() -> view.load("test-shop", null));
+        onMain(() -> view.load("test-shop", (String) null));
         sleep(300);
         assertEquals(1, sandbox.served(first));
 

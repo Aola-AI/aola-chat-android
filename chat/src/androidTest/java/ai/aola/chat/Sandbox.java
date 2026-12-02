@@ -30,6 +30,7 @@ final class Sandbox extends ForwardingClient {
     private final Map<String, Integer> served = new HashMap<>();
     private final Map<String, Long> held = new HashMap<>();
     private final List<String> finished = new ArrayList<>();
+    private final List<String> requested = new ArrayList<>();
 
     private Sandbox(WebViewClient library) {
         super(library);
@@ -90,6 +91,11 @@ final class Sandbox extends ForwardingClient {
         super.onPageFinished(view, url);
     }
 
+    /** Every address that got past the library, in order, in full (query and fragment kept). */
+    synchronized List<String> requested() {
+        return new ArrayList<>(requested);
+    }
+
     private static String key(String address) {
         int q = address.indexOf('?');
         String k = q >= 0 ? address.substring(0, q) : address;
@@ -101,6 +107,9 @@ final class Sandbox extends ForwardingClient {
     WebResourceResponse afterLibrary(WebResourceRequest request, WebResourceResponse fromLibrary) {
         if (fromLibrary != null) {
             return fromLibrary;
+        }
+        synchronized (this) {
+            requested.add(request.getUrl().toString());
         }
         String scheme = request.getUrl().getScheme();
         if (!"http".equals(scheme) && !"https".equals(scheme)) {

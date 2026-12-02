@@ -174,7 +174,7 @@ public class AolaChatView extends FrameLayout {
      *     invalid slug stops the chat and shows nothing.
      */
     public void load(String slug) {
-        load(slug, null);
+        show(slug, null, null);
     }
 
     /**
@@ -186,10 +186,31 @@ public class AolaChatView extends FrameLayout {
      *     a-z}, {@code 0-9}, {@code _} and {@code -}; null or invalid means {@code "android"}
      */
     public void load(String slug, String ref) {
+        show(slug, ref, null);
+    }
+
+    /**
+     * Shows the chat with this slug, with the options given. A {@code userToken} signs the visitor
+     * in. A new {@code userToken} reloads the chat, and the page starts as that customer; the same
+     * {@code userToken} again changes nothing. Fetch a fresh token each time the chat opens, as a
+     * token is short-lived. The values are read now: changing the {@code options} object later
+     * changes nothing. Null {@code options} is the same as {@link #load(String)}.
+     *
+     * @param slug the chat's address name, as in {@code https://chat.aola.ai/c/<slug>}. An
+     *     invalid slug stops the chat and shows nothing.
+     * @param options the {@code ref} and {@code userToken} to use; may be null
+     */
+    public void load(String slug, AolaChat.Options options) {
+        String ref = options == null ? null : options.ref;
+        String userToken = options == null ? null : options.userToken;
+        show(slug, ref, userToken);
+    }
+
+    private void show(String slug, String ref, String userToken) {
         if (destroyed) {
             return;
         }
-        String next = ChatAddress.build(slug, ref, Locale.getDefault().getLanguage());
+        String next = ChatAddress.build(slug, ref, Locale.getDefault().getLanguage(), userToken);
         if (next == null) {
             stopAndHide();
             return;

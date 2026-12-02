@@ -67,6 +67,20 @@ final class TestSupport {
         fail("timed out waiting for: " + what + " (url " + url + ")");
     }
 
+    /**
+     * Destroys the views on the main thread, so none outlives its test: a view not destroyed stays
+     * registered for sign-out until it is garbage collected. Null and destroyed views are fine.
+     */
+    static void destroy(AolaChatView... views) {
+        onMain(() -> {
+            for (AolaChatView v : views) {
+                if (v != null) {
+                    v.destroy();
+                }
+            }
+        });
+    }
+
     static void sleep(long ms) {
         SystemClock.sleep(ms);
     }

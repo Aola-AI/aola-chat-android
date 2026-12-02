@@ -69,6 +69,7 @@ public class HostilePageTest {
     @After
     public void tearDown() {
         AolaChat.setOnCardTapListener(null);
+        TestSupport.destroy(view); // so no later sign-out reaches it
         if (started != null) {
             started.close();
         }

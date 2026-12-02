@@ -9,6 +9,7 @@ import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
+import android.os.Handler;
 import android.os.Looper;
 import android.view.View;
 import android.view.ViewGroup;
@@ -18,9 +19,11 @@ import androidx.test.core.app.ActivityScenario;
 import androidx.test.core.app.ApplicationProvider;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.filters.SdkSuppress;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.After;
 import org.junit.Before;
@@ -36,6 +39,9 @@ public class SignOutTest {
     /** Shows the hash the page booted with, then drops it from the address as the real frame does (C9). */
     private static final String PAGE = "<script>document.title='boot'+location.hash;"
             + "history.replaceState(null,'',location.pathname+location.search)</script>";
+    private static final String CHAT_ORIGIN = "https://chat.aola.ai/";
+    private static final String SET_ITEM = "localStorage.setItem('aola.signout-test','1')";
+    private static final String GET_ITEM = "localStorage.getItem('aola.signout-test')";
 
     private ActivityScenario<TestHostActivity> scenario;
     private AolaChatView view;
@@ -64,7 +70,8 @@ public class SignOutTest {
     @After
     public void tearDown() {
         AolaChat.wiper = ChatStorage.SYSTEM;
-        onMain(() -> view.destroy()); // nothing of this test may load when a later one signs out
+        ChatStorage.webViews = ChatStorage.SYSTEM_WEBVIEWS;
+        TestSupport.destroy(view); // nothing of this test may load when a later one signs out
         for (HeldWiper h : held) {
             Runnable done = h.done;
             if (done != null) {
@@ -114,6 +121,63 @@ public class SignOutTest {
         }
     }
 
+    /** The chat requests that got past the library, in order, each in full (fragment kept). */
+    private List<String> chatRequests() {
+        List<String> chat = new ArrayList<>();
+        for (String url : sandbox.requested()) {
+            if (url.startsWith(CHAT)) {
+                chat.add(url);
+            }
+        }
+        return chat;
+    }
+
+    /**
+     * A WebView for an attempt to clear localStorage that never loads anything: on load it either
+     * reports its renderer gone (as a crash would) or does nothing, so the attempt times out.
+     */
+    private static final class FailingWebView extends WebView {
+        private final boolean rendererGone;
+        final AtomicInteger destroyed = new AtomicInteger();
+
+        FailingWebView(Context context, boolean rendererGone) {
+            super(context);
+            this.rendererGone = rendererGone;
+        }
+
+        @Override
+        public void loadDataWithBaseURL(String baseUrl, String data, String mimeType, String encoding,
+                String historyUrl) {
+            if (rendererGone) {
+                WebViewClient client = getWebViewClient();
+                new Handler(Looper.getMainLooper()).post(
+                        () -> client.onRenderProcessGone(this, Fakes.rendererGone(true)));
+            }
+        }
+
+        @Override
+        public void destroy() {
+            destroyed.incrementAndGet();
+            super.destroy();
+        }
+    }
+
+    /**
+     * Makes the first attempt to clear localStorage fail ({@code rendererGone} or by timing out)
+     * and lets the next ones use a real WebView. Returns the failing WebView, once made.
+     */
+    private static AtomicReference<FailingWebView> failFirstClear(boolean rendererGone, AtomicInteger attempts) {
+        AtomicReference<FailingWebView> failing = new AtomicReference<>();
+        ChatStorage.webViews = app -> {
+            if (attempts.incrementAndGet() == 1) {
+                failing.set(new FailingWebView(app, rendererGone));
+                return failing.get();
+            }
+            return new WebView(app);
+        };
+        return failing;
+    }
+
     /**
      * Runs {@code script} in a document of {@code origin} in a plain WebView of this app (same
      * storage as the chat's) and returns its JSON result, for example {@code "\"1\""} or {@code
@@ -150,14 +214,13 @@ public class SignOutTest {
 
     @Test
     public void signOutClearsTheChatOriginsStorageAndKeepsOtherSites() {
-        String key = "localStorage.getItem('aola.signout-test')";
-        inPageOf("https://chat.aola.ai/", "localStorage.setItem('aola.signout-test','1')");
-        inPageOf("https://example.com/", "localStorage.setItem('aola.signout-test','1')");
-        assertEquals("\"1\"", inPageOf("https://chat.aola.ai/", key));
+        inPageOf(CHAT_ORIGIN, SET_ITEM);
+        inPageOf("https://example.com/", SET_ITEM);
+        assertEquals("\"1\"", inPageOf(CHAT_ORIGIN, GET_ITEM));
         onMain(() -> AolaChat.signOut(ApplicationProvider.getApplicationContext()));
         waitUntil("sign-out done", 10_000, () -> !AolaChat.isSigningOut());
-        assertEquals("null", inPageOf("https://chat.aola.ai/", key));
-        assertEquals("\"1\"", inPageOf("https://example.com/", key));
+        assertEquals("null", inPageOf(CHAT_ORIGIN, GET_ITEM));
+        assertEquals("\"1\"", inPageOf("https://example.com/", GET_ITEM));
         inPageOf("https://example.com/", "localStorage.removeItem('aola.signout-test')");
     }
 
@@ -182,9 +245,14 @@ public class SignOutTest {
         onMain(() -> assertEquals(View.INVISIBLE, view.webView().getVisibility()));
         assertEquals("nothing loads during the wipe", 1, sandbox.served(CHAT));
         onMain(held.done);
+        waitUntil("the chat was asked for again", 10_000, () -> sandbox.served(CHAT) == 2);
+        // The requests are recorded with their fragment, so a reload that kept the token would show it.
+        List<String> requests = chatRequests();
+        assertTrue(requests.get(0), requests.get(0).endsWith("#id=" + TOKEN_A));
+        String reload = requests.get(requests.size() - 1);
+        assertFalse("the reload after sign-out carried a token: " + reload, reload.contains("#id="));
         waitForTitle("boot");
         assertEquals(2, sandbox.served(CHAT));
-        assertFalse(onMain(() -> view.webView().getUrl()).contains("#"));
     }
 
     @Test
@@ -198,6 +266,46 @@ public class SignOutTest {
         assertEquals(0, sandbox.served(CHAT));
         onMain(held.done);
         waitForTitle("boot#id=" + TOKEN_B);
+    }
+
+    @Test
+    public void aClearWhoseRendererIsGoneIsTriedOnceMoreWithANewWebView() {
+        inPageOf(CHAT_ORIGIN, SET_ITEM);
+        AtomicInteger attempts = new AtomicInteger();
+        AtomicReference<FailingWebView> failing = failFirstClear(true, attempts);
+        onMain(() -> AolaChat.signOut(ApplicationProvider.getApplicationContext()));
+        waitUntil("sign-out done", 10_000, () -> !AolaChat.isSigningOut());
+        assertEquals(2, attempts.get());
+        assertEquals("the failed attempt's WebView is destroyed once", 1, failing.get().destroyed.get());
+        assertEquals("null", inPageOf(CHAT_ORIGIN, GET_ITEM));
+    }
+
+    @Test
+    public void aClearThatTimesOutIsTriedOnceMoreWithANewWebView() {
+        inPageOf(CHAT_ORIGIN, SET_ITEM);
+        AtomicInteger attempts = new AtomicInteger();
+        AtomicReference<FailingWebView> failing = failFirstClear(false, attempts);
+        onMain(() -> AolaChat.signOut(ApplicationProvider.getApplicationContext()));
+        waitUntil("sign-out done", ChatStorage.CLEAR_TIMEOUT_MS + 10_000, () -> !AolaChat.isSigningOut());
+        assertEquals(2, attempts.get());
+        assertEquals("the failed attempt's WebView is destroyed once", 1, failing.get().destroyed.get());
+        assertEquals("null", inPageOf(CHAT_ORIGIN, GET_ITEM));
+    }
+
+    @Test
+    public void whenNoClearCanStartTheSignOutStillEndsAfterOneMoreAttempt() {
+        loadWith(TOKEN_A);
+        waitForTitle("boot#id=" + TOKEN_A);
+        AtomicInteger attempts = new AtomicInteger();
+        ChatStorage.webViews = app -> {
+            attempts.incrementAndGet();
+            throw new IllegalStateException("test: no WebView"); // as when the WebView is being updated
+        };
+        onMain(() -> AolaChat.signOut(view.getContext()));
+        waitUntil("sign-out done", 10_000, () -> !AolaChat.isSigningOut());
+        sleep(300); // no later attempt
+        assertEquals(2, attempts.get());
+        waitForTitle("boot"); // the chat still loads again, as a guest
     }
 
     @Test

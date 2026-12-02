@@ -53,6 +53,7 @@ public class SignedInTest {
 
     @After
     public void tearDown() {
+        TestSupport.destroy(view); // so no later sign-out reaches it
         if (started != null) {
             started.close();
         }

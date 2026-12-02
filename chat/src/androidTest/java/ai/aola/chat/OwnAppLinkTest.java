@@ -78,6 +78,7 @@ public class OwnAppLinkTest {
 
     @After
     public void tearDown() throws IOException {
+        TestSupport.destroy(view); // so no later sign-out reaches it
         if (started != null) {
             started.close();
         }

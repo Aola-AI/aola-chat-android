@@ -57,6 +57,7 @@ public class RendererTest {
     @After
     public void tearDown() {
         AolaChat.setOnCardTapListener(null);
+        TestSupport.destroy(view); // so no later sign-out reaches it (its new WebView has no sandbox)
         scenario.close();
     }
 

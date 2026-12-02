@@ -54,8 +54,8 @@ public class LiveBridgeTest {
 
         RecordingListener listener = new RecordingListener();
         AolaChat.setOnCardTapListener(listener);
+        final AtomicReference<AolaChatView> ref = new AtomicReference<>();
         try (ActivityScenario<TestHostActivity> scenario = ActivityScenario.launch(TestHostActivity.class)) {
-            final AtomicReference<AolaChatView> ref = new AtomicReference<>();
             final AtomicReference<GuardRecorder> guard = new AtomicReference<>();
             scenario.onActivity(a -> {
                 AolaChatView v = new AolaChatView(a);
@@ -89,6 +89,7 @@ public class LiveBridgeTest {
                     guard.get().refused().isEmpty());
         } finally {
             AolaChat.setOnCardTapListener(null);
+            TestSupport.destroy(ref.get()); // so no later sign-out reaches it
         }
     }
 

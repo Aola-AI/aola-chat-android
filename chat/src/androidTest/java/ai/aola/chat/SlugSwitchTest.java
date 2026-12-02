@@ -42,6 +42,8 @@ public class SlugSwitchTest {
     private ActivityScenario<TestHostActivity> scenario;
     private TestHostActivity activity;
     private AolaChatView view;
+    /** A second view a test made, destroyed with the first. */
+    private AolaChatView detachedView;
     private StartedIntents started;
     private RecordingListener listener;
     private Sandbox sandbox;
@@ -72,6 +74,7 @@ public class SlugSwitchTest {
     @After
     public void tearDown() {
         AolaChat.setOnCardTapListener(null);
+        TestSupport.destroy(view, detachedView); // so no later sign-out reaches them
         if (started != null) {
             started.close();
         }
@@ -318,6 +321,7 @@ public class SlugSwitchTest {
     public void chatLoadedBeforeItIsAttachedShowsOnceAttached() {
         // AolaChatActivity calls load() in onCreate, before its view is in the window.
         final AolaChatView detached = onMain(() -> new AolaChatView(activity));
+        detachedView = detached;
         TestSupport.lastView = detached;
         final Sandbox s = onMain(() -> Sandbox.install(detached));
         s.serve(SHOP_A, "<title>A</title>");

@@ -119,8 +119,12 @@ public final class AolaChat {
      * <p>It returns at once, and may be called from any thread. It removes what {@code
      * chat.aola.ai} stored in your app's WebView, so the next person who uses the device does not
      * see the customer's chat; what other sites stored stays. Chats on screen ({@link
-     * AolaChatView}, {@link AolaChatActivity}) are closed first and then load again as guests. A
-     * chat asked for meanwhile waits until the stored data is gone.
+     * AolaChatView}, {@link AolaChatActivity}) are closed first: it waits up to 2 seconds for them
+     * to close before it clears, and then they load again as guests. A chat asked for meanwhile
+     * waits until the clearing is over.
+     *
+     * <p>Call it in the app process that shows the chat. If the system WebView cannot run (for
+     * example while it is being updated), the stored chat may not be cleared.
      *
      * @param context any context; only its application context is kept
      */
